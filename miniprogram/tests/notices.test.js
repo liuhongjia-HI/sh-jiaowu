@@ -38,6 +38,67 @@ function flushPromises() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+test("official account uses the native entry only in supported WeChat scenes", async () => {
+  const page = loadNoticesPage(() => Promise.resolve([]));
+  let scene = 1005;
+  let version = "release";
+  global.wx.getEnterOptionsSync = () => ({ scene });
+  global.wx.getAccountInfoSync = () => ({ miniProgram: { envVersion: version } });
+  global.wx.canIUse = (name) => name === "official-account";
+
+  page.onLoad();
+  await flushPromises();
+  assert.equal(page.data.showNativeOfficialAccount, false);
+
+  scene = 1047;
+  page.onShow();
+  assert.equal(page.data.showNativeOfficialAccount, true);
+  page.onOfficialAccountError();
+  page.onShow();
+  assert.equal(page.data.showNativeOfficialAccount, false);
+
+  scene = 1124;
+  page.onShow();
+  assert.equal(page.data.showNativeOfficialAccount, true);
+
+  scene = 1008;
+  page.onShow();
+  assert.equal(page.data.showNativeOfficialAccount, false);
+
+  scene = 1011;
+  page.onShow();
+  assert.equal(page.data.showNativeOfficialAccount, false);
+
+  version = "develop";
+  const developmentPage = loadNoticesPage(() => Promise.resolve([]));
+  global.wx.getEnterOptionsSync = () => ({ scene });
+  global.wx.getAccountInfoSync = () => ({ miniProgram: { envVersion: version } });
+  developmentPage.onLoad();
+  assert.equal(developmentPage.data.showNativeOfficialAccount, true);
+});
+
+test("official account fallback previews the bundled QR and keeps search available after an image error", () => {
+  const page = loadNoticesPage(() => Promise.resolve([]));
+  const previews = [];
+  const copies = [];
+  global.wx.previewImage = ({ urls }) => previews.push(urls);
+  global.wx.setClipboardData = ({ data }) => copies.push(data);
+
+  page.openOfficialAccountGuide();
+  assert.equal(page.data.showOfficialAccountGuide, true);
+  assert.ok(fs.statSync(path.join(__dirname, "..", page.data.officialAccountQrCode)).size > 0);
+  page.previewOfficialAccountQrCode();
+  assert.deepEqual(previews, [[page.data.officialAccountQrCode]]);
+  page.onOfficialAccountQrError();
+  assert.equal(page.data.officialAccountQrCode, "");
+  page.previewOfficialAccountQrCode();
+  assert.equal(previews.length, 1);
+  page.copyOfficialAccountName();
+  assert.deepEqual(copies, ["星际线教育"]);
+  page.closeOfficialAccountGuide();
+  assert.equal(page.data.showOfficialAccountGuide, false);
+});
+
 test("notice tabs switch active state and filter messages by category", async () => {
   const page = loadNoticesPage(() => Promise.resolve([
     { id: "course-1", type: "课", title: "课程调整提醒", relatedType: "schedule" },

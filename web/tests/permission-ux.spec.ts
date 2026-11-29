@@ -18,7 +18,7 @@ test('课程开通关闭保护覆盖无变更、继续编辑、Esc、遮罩、�
       savedCodes = route.request().postDataJSON().selections[0].contentTypeCodes;
       await saveGate;
       data = { studentName: student.name };
-    } else if (path.endsWith('/grants/direct/default')) data = { startsAt: '2026-11-17', endsAt: '2027-01-15' };
+    } else if (path.endsWith('/grants/direct/default')) data = { startsAt: '2026-11-17', endsAt: '2027-01-15', currentTerm: { semester: 'S1', phase: 'Q1' } };
     else if (path.endsWith('/students/ux-student')) data = {
       student, grants: [{ isDirect: true, permissionState: '有效', learningSpaceIds: ['e1'], contentTypes: savedCodes, packageId: 'direct', packageName: '单独开通' }],
       openingMatrix: [{ learningSpaceId: 'e1', name: space.name, subject: 'English', subjectId: 'english', subjectSortOrder: 1, content: ['course', 'handout', 'question', 'download'].map(contentTypeCode => ({ contentTypeCode, opened: savedCodes.includes(contentTypeCode), directOpened: savedCodes.includes(contentTypeCode), packageOpened: false, packageNames: [], packageGrants: [], items: [] })) }], permissions: {}, learningRecords: [], notices: [], logs: []
@@ -60,11 +60,11 @@ test('课程开通关闭保护覆盖无变更、继续编辑、Esc、遮罩、�
   expect(writes).toBe(0);
   await open();
   await expect(drawer.getByRole('checkbox', { name: '习题练习' })).not.toBeChecked();
-  await drawer.getByRole('textbox', { name: '结束日期' }).fill('2027-02-01');
+  await drawer.getByLabel('结束日期').fill('2027-02-01');
   await close();
   await expect(confirm).toBeVisible();
   await confirm.getByRole('button', { name: '继续编辑' }).click();
-  await drawer.getByRole('textbox', { name: '结束日期' }).fill('2027-01-15');
+  await drawer.getByLabel('结束日期').fill('2027-01-15');
   await close();
   await expect(drawer).toBeHidden();
   await open();

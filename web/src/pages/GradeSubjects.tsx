@@ -43,6 +43,7 @@ export default function GradeSubjects() {
     onSuccess: () => {
       message.success('开设班型已保存。'); setLevelEditing(null);
       client.invalidateQueries({ predicate: query => query.queryKey.some(key => typeof key === 'string' && (key.startsWith('learning-spaces') || ['grade-subjects', 'logs', 'opening-options'].includes(key))) });
+      client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'students' && queryKey[2] === 'detail' });
     },
     onError: (error: Error) => message.error(error.message || '班型保存失败，请稍后重试。')
   });
@@ -85,7 +86,7 @@ export default function GradeSubjects() {
         <Form.Item name="levels" label="开设班型" rules={[{ required: true, type: 'array', min: 1, message: '请至少保留一个班型' }]} extra="统一适用于该年级、该科目的各学期和阶段；具体课程按需要选择开设。">
           <Checkbox.Group options={LEARNING_LEVELS} disabled={saveLevels.isPending} />
         </Form.Item>
-        <Alert type="info" showIcon message="取消班型后，新课程和新课程方案不能再选。已有课程、学生权限和学习记录保留；增加班型不会自动转班或创建课程。" />
+        <Alert type="info" showIcon message="取消班型后，新课程、新课程方案和学生开通均不可选该班型。已有课程、学生权限和学习记录保留。增加班型后可手动创建课程或开通权限。" />
       </Form>
     </FormDrawer>
     <FormDrawer title={creating ? `添加${selectedGrade}学科` : editing ? `编辑${editing.grade}${editing.displayName}` : '编辑课程目录'} open={Boolean(editing)} onCancel={() => { setEditing(null); setCreating(false); }} onSubmit={() => form.submit()} submitting={save.isPending || upload.isPending}>

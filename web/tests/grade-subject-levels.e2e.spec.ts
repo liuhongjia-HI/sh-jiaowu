@@ -36,7 +36,7 @@ test('配置班型、课程与方案选项、历史编辑及移动布局', async
   const setup = page.getByRole('dialog', { name: '新增课程系列 · 选择班型' });
   await setup.getByRole('combobox', { name: '课程系列范围' }).fill('五年级 · Science');
   await page.locator('.ant-select-item-option').filter({ hasText: /五年级.*Science.*S1.*Q1/ }).click();
-  await expect(setup.locator('.ant-checkbox-wrapper').filter({ hasText: /^S\+ ·/ })).toBeVisible();
+  await expect(setup.getByRole('checkbox', { name: 'S+', exact: true })).toBeVisible();
   await setup.getByRole('button', { name: /^取\s*消$/ }).click();
 
   await page.goto('/packages');
@@ -62,6 +62,7 @@ test('配置班型、课程与方案选项、历史编辑及移动布局', async
   await expect(dialog).toBeHidden();
   await expect(row).not.toContainText('S+');
   await page.goto('/packages');
+  await page.getByPlaceholder('搜索课程方案').fill(packageName);
   const packageRow = page.getByRole('row').filter({ hasText: packageName });
   await packageRow.getByRole('button', { name: /^编\s*辑$/ }).click();
   const edit = page.getByRole('dialog', { name: '编辑课程方案' });
@@ -85,7 +86,7 @@ test('配置班型、课程与方案选项、历史编辑及移动布局', async
   await page.getByRole('button', { name: '新增课程系列' }).click();
   await setup.getByRole('combobox', { name: '课程系列范围' }).fill('五年级 · Science');
   await page.locator('.ant-select-item-option').filter({ hasText: /五年级.*Science.*S1.*Q1/ }).click();
-  await expect(setup.locator('.ant-checkbox-wrapper').filter({ hasText: /^S\+ ·/ })).toHaveCount(0);
+  await expect(setup.getByRole('checkbox', { name: 'S+', exact: true })).toHaveCount(0);
   await page.goto('/teaching-settings?tab=catalog&grade=五年级');
   await page.screenshot({ path: '../outputs/grade-subject-levels/catalog.png', animations: 'disabled' });
   await row.getByRole('button', { name: '配置班型' }).click();

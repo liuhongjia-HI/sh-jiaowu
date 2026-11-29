@@ -1,6 +1,6 @@
 import { clampListPage, useListPagination } from '../../hooks/useListState';
 import { useListState } from '../../hooks/useListState';
-import { Alert, Button, Card, Checkbox, Form, Input, Modal, Popconfirm, Select, Skeleton, Space, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Checkbox, Form, Input, Modal, Popconfirm, Segmented, Select, Skeleton, Space, Table, Tag, Typography, message } from 'antd';
 import { DownOutlined, RightOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, HolderOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { ContentEditDialog, CourseDialog, type CourseFormValues, HomeworkSubmiss
 import { canUpload, suggestMaterialTagCode } from './resource-shared';
 import { MaterialUploadOverview } from './MaterialUploadOverview';
 import { CourseDirectorySync } from './CourseDirectorySync';
+import { orderMaterialsByLessonNumber } from './materialDisplayOrder';
 import { curriculumLessonOptions, formatResourceCurriculumLabel, prepareCurriculumForSave, subjectsMatch, subjectLabel, suggestEquivalentCurriculumLessonId } from '../../utils/curriculum';
 import type { Course, CourseUpsertRequest, CurrentUser, Homework, HomeworkSubmissionSummary, LearningSpace, Material, MaterialReorderRequest, MaterialSyncPreview, MaterialSyncRequest, MaterialSyncResult, QuestionBankItem, StudyPackage } from '../../types/starline';
 import type { UploadFile } from 'antd';
@@ -124,6 +125,7 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
   const [uploadedTo, setUploadedTo] = useListState(`resources:${kind}:uploadedTo`, '');
   const [draggingPackKey, setDraggingPackKey] = useState('');
   const [draggingMaterialId, setDraggingMaterialId] = useState('');
+  const [materialOrder, setMaterialOrder] = useState<'number' | 'saved'>('number');
   const [draggingHomeworkId, setDraggingHomeworkId] = useState('');
   const [expandedPacks, setExpandedPacks] = useState<Record<string, boolean>>({});
   const [searchExpansion, setSearchExpansion] = useState<{ keyword: string; packs: Record<string, boolean> }>({ keyword: '', packs: {} });
@@ -505,6 +507,15 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
   const loadError = resources.error || courses.error || (Boolean(packageId) && packages.error);
 
   const materialPacks = kind === 'materials' ? groupMaterialsByLesson(tableRows as Material[], courses.data ?? []) : [];
+  const displayMaterials = (row: MaterialPackRow) => {
+    if (materialOrder === 'saved') return row.materials;
+    const visible = new Map(row.materials.map((item) => [item.id, item]));
+    const complete = (allMaterials.data ?? []).filter((item) => packKey(item) === row.key);
+    const completeIds = new Set(complete.map((item) => item.id));
+    const merged = [...complete.map((item) => visible.get(item.id) ?? item), ...row.materials.filter((item) => !completeIds.has(item.id))];
+    merged.sort((a, b) => (a.sortOrder || Number.MAX_SAFE_INTEGER) - (b.sortOrder || Number.MAX_SAFE_INTEGER));
+    return orderMaterialsByLessonNumber(merged).filter((item) => visible.has(item.id));
+  };
   const searchKeyword = keyword.trim();
   // Search overrides preserve the browsing state when the query is cleared.
   const isPackExpanded = (key: string) => searchKeyword
@@ -606,7 +617,24 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
     {kind === 'homework' && <Card><div><Space wrap><Input.Search allowClear placeholder="搜索练习标题" value={keyword} onChange={(event) => setKeyword(event.target.value)} style={{ width: 220 }} /><Select allowClear placeholder="年级" value={grade} onChange={setGrade} options={gradeOptions} style={{ width: 130 }} /><Select allowClear showSearch optionFilterProp="label" placeholder="课程" value={homeworkCourseId} onChange={setHomeworkCourseId} options={courseOptions} style={{ width: 220 }} /><Select allowClear placeholder="练习类型" value={assessmentType} onChange={setAssessmentType} options={[{ label: '常规练习', value: 'practice' }, { label: '模拟考试', value: 'mock_exam' }]} style={{ width: 150 }} /><Button onClick={() => { setKeyword(''); setGrade(undefined); setTagCode(undefined); setAssessmentType(undefined); setHomeworkCourseId(undefined); }}>重置</Button></Space>{tagQuickFilters}</div></Card>}
     {canManage && selectedDeleteIds.length > 0 && <div style={{ marginBottom: 12 }}><Popconfirm title={`确定删除选中的 ${selectedDeleteIds.length} 项内容吗？`} description="删除后学生将无法再查看这些内容。" okText="删除" cancelText="取消" okButtonProps={{ danger: true, loading: removeSelected.isPending }} onConfirm={() => removeSelected.mutate(selectedDeleteIds)}><Button danger icon={<DeleteOutlined />}>批量删除（{selectedDeleteIds.length}）</Button></Popconfirm></div>}
 
-    {loading ? <Skeleton active /> : loadError ? <Alert type="error" message={`${title}加载失败，请稍后重试。`} /> : <Card extra={<Space wrap>{kind === 'materials' && <><Button disabled={!visibleMaterialPacks.some(row => !isPackExpanded(row.key))} onClick={() => setPackExpansion(visibleMaterialPacks.map(row => row.key), true)}>全部展开</Button><Button disabled={!visibleMaterialPacks.some(row => isPackExpanded(row.key))} onClick={() => setPackExpansion(visibleMaterialPacks.map(row => row.key), false)}>全部收起</Button></>}<ActionButton tooltip="刷新" icon={<ReloadOutlined />} onClick={() => resources.refetch()} />{kind === 'materials' && canManage && <Typography.Text type="secondary">同一课节的讲义显示为一套；拖动手柄可调整课节或课节内文件顺序</Typography.Text>}{(courseId || packageId) && onClearFilter && <Button type="link" onClick={onClearFilter}>查看全部讲义</Button>}</Space>}>
+    {loading ? <Skeleton active /> : loadError ? <Alert type="error" message={`${title}加载失败，请稍后重试。`} /> : <Card extra={<Space wrap>
+      {kind === 'materials' && <>
+        <Segmented<'number' | 'saved'>
+          aria-label="文件显示顺序"
+          value={materialOrder}
+          onChange={(value) => { setMaterialOrder(value); setDraggingMaterialId(''); }}
+          options={[{ label: '按编号', value: 'number' }, { label: '已保存顺序', value: 'saved' }]}
+        />
+        <Button disabled={!visibleMaterialPacks.some(row => !isPackExpanded(row.key))} onClick={() => setPackExpansion(visibleMaterialPacks.map(row => row.key), true)}>全部展开</Button>
+        <Button disabled={!visibleMaterialPacks.some(row => isPackExpanded(row.key))} onClick={() => setPackExpansion(visibleMaterialPacks.map(row => row.key), false)}>全部收起</Button>
+      </>}
+      <ActionButton tooltip="刷新" icon={<ReloadOutlined />} onClick={() => {
+        void resources.refetch();
+        if (kind === 'materials') void allMaterials.refetch();
+      }} />
+      {kind === 'materials' && canManage && <Typography.Text type="secondary">切换至已保存顺序可拖动文件</Typography.Text>}
+      {(courseId || packageId) && onClearFilter && <Button type="link" onClick={onClearFilter}>查看全部讲义</Button>}
+    </Space>}>
       {kind === 'materials' ? (
         <Table<MaterialPackRow>
           className="material-pack-table"
@@ -651,7 +679,7 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
                   </div>
                 </div>
                 <div hidden={!isPackExpanded(row.key)} id={`lesson-files-${encodeURIComponent(row.key)}`} className="lesson-pack-files" aria-label={`${row.lessonLabel}的文件`}>
-                {row.materials.map((item, index) => {
+                {displayMaterials(row).map((item, index) => {
                   const deleteAction = canManage ? <Popconfirm
                     title={`确定删除“${item.tagCode || item.title}”吗？`}
                     description="删除后，学生将无法再查看这份资料。"
@@ -665,7 +693,7 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
                       onDragOver={(event) => { if (draggingMaterialId) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; } }}
                       onDrop={(event) => { if (draggingMaterialId) { event.preventDefault(); event.stopPropagation(); handleMaterialMove(draggingMaterialId, item); } }}
                     >
-                      {canManage && <button type="button" className="material-sort-handle" aria-label={`调整文件顺序：${item.fileName || item.title}`} title="拖动调整同一课节内文件顺序，也可用上下方向键调整" disabled={reorderMaterials.isPending} draggable={!reorderMaterials.isPending}
+                      {canManage && materialOrder === 'saved' && <button type="button" className="material-sort-handle" aria-label={`调整文件顺序：${item.fileName || item.title}`} title="拖动调整同一课节内文件顺序，也可用上下方向键调整" disabled={reorderMaterials.isPending} draggable={!reorderMaterials.isPending}
                         onDragStart={(event) => { event.stopPropagation(); setDraggingPackKey(''); setDraggingMaterialId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
                         onDragEnd={(event) => { event.stopPropagation(); setDraggingMaterialId(''); }}
                         onKeyDown={(event) => {

@@ -7,6 +7,7 @@ import {
   Checkbox,
   Descriptions,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -28,10 +29,10 @@ import {
   message
 } from 'antd';
 import type { TableColumnsType, UploadFile } from 'antd';
-import { BellOutlined, CheckCircleOutlined, DeleteOutlined, EditOutlined, EyeOutlined, ImportOutlined, LockOutlined, PlusOutlined, StopOutlined, UnlockOutlined, UploadOutlined } from '@ant-design/icons';
+import { BellOutlined, CheckCircleOutlined, DeleteOutlined, DownOutlined, EditOutlined, EyeOutlined, ImportOutlined, LockOutlined, PlusOutlined, StopOutlined, UnlockOutlined, UploadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { deleteData, getData, postData, postForm, putData } from '../services/http';
 import { StudentOpeningOverview, openingSelectionLabel } from '../components/StudentOpeningOverview';
 import type { OpeningSelection } from '../components/StudentOpeningOverview';
@@ -175,7 +176,11 @@ export default function Students({ user }: { user: CurrentUser }) {
   const [initialDirectSelections, setInitialDirectSelections] = useState<DirectGrantSelection[]>([]);
   const [directStartsAt, setDirectStartsAt] = useState('');
   const [directEndsAt, setDirectEndsAt] = useState('');
-  const [directPeriodChanged, setDirectPeriodChanged] = useState(false);
+  const [periodSnapshot, setPeriodSnapshot] = useState<DirectGrantPeriodDefault>();
+  const [periodLoading, setPeriodLoading] = useState(false);
+  const [periodError, setPeriodError] = useState(false);
+  const [checkingOpening, setCheckingOpening] = useState(false);
+  const checkingOpeningRef = useRef(false);
   const [importOpen, setImportOpen] = useState(false);
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [selectedStudentIDs, setSelectedStudentIDs] = useState<string[]>([]);
@@ -189,11 +194,6 @@ export default function Students({ user }: { user: CurrentUser }) {
   });
   const allStudents = useQuery({ queryKey: ['students', 'summary'], queryFn: () => getData<Student[]>('/students') });
   const learningSpaces = useQuery({ queryKey: ['learning-spaces'], queryFn: () => getData<LearningSpace[]>('/learning-spaces') });
-	const directGrantPeriod = useQuery({
-	  queryKey: ['grants', 'direct', 'default-period'],
-	  enabled: writable,
-	  queryFn: () => getData<DirectGrantPeriodDefault>('/grants/direct/default')
-	});
 	const teachers = useQuery({ queryKey: ['teachers', 'tutoring-assignment'], enabled: writable, queryFn: () => getData<Teacher[]>('/teachers') });
 	const subjects = useQuery({ queryKey: ['subjects', 'tutoring-assignment'], enabled: writable, queryFn: () => getData<SubjectMetadata[]>('/subjects') });
   const detail = useQuery({
@@ -217,10 +217,21 @@ export default function Students({ user }: { user: CurrentUser }) {
   }, [detail.data, selected]);
 
   useEffect(() => {
-    if (!selected || studentDrawerTab !== 'courses' || directPeriodChanged || !directGrantPeriod.data) return;
-    setDirectStartsAt(directGrantPeriod.data.startsAt);
-    setDirectEndsAt(directGrantPeriod.data.endsAt);
-  }, [directGrantPeriod.data, directPeriodChanged, selected, studentDrawerTab]);
+    if (!selected || studentDrawerTab !== 'courses' || !writable || periodSnapshot || periodError) return;
+    let active = true;
+    setPeriodLoading(true);
+    getData<DirectGrantPeriodDefault>('/grants/direct/default').then((result) => {
+      if (!active) return;
+      setPeriodSnapshot(result);
+      setDirectStartsAt(result.startsAt || '');
+      setDirectEndsAt(result.endsAt || '');
+    }).catch(() => {
+      if (active) setPeriodError(true);
+    }).finally(() => {
+      if (active) setPeriodLoading(false);
+    });
+    return () => { active = false; };
+  }, [selected?.id, studentDrawerTab, writable]);
 
   const saveStudent = useMutation({
     mutationFn: (values: StudentFormValues) => {
@@ -290,8 +301,8 @@ export default function Students({ user }: { user: CurrentUser }) {
         studentId: selected.id,
         revokeDirectLearningSpaceIds: revokeDirectSpaceIds,
         selections: directSelections.filter((selection) => selection.contentTypeCodes.length > 0),
-        startsAt: directPeriodChanged ? (directStartsAt || undefined) : undefined,
-        endsAt: directPeriodChanged ? (directEndsAt || undefined) : undefined
+        startsAt: unsavedPeriodChanges ? (directStartsAt || undefined) : undefined,
+        endsAt: unsavedPeriodChanges ? (directEndsAt || undefined) : undefined
       };
       return putData<DirectGrantResult>('/grants/direct', body);
     },
@@ -440,31 +451,27 @@ export default function Students({ user }: { user: CurrentUser }) {
     setRevokeDirectSpaceIds([]);
     setDirectStartsAt('');
     setDirectEndsAt('');
-    setDirectPeriodChanged(false);
+    setPeriodSnapshot(undefined);
+    setPeriodError(false);
+    setPeriodLoading(false);
   }
 
   function openDirectGrant(student: Student) {
-    setSelected(student);
-    setStudentDrawerTab('courses');
-    setDirectSelections([]);
-    setInitialDirectSelections([]);
-    setRevokeDirectSpaceIds([]);
-    setDirectStartsAt(directGrantPeriod.data?.startsAt || new Date().toISOString().slice(0, 10));
-    setDirectEndsAt(directGrantPeriod.data?.endsAt || '');
-    setDirectPeriodChanged(false);
+    openStudentDetail(student, 'courses');
   }
 
   const initialPermissionKeys = selectionKeys(initialDirectSelections);
   const currentPermissionKeys = selectionKeys(directSelections);
   const unsavedPermissionChanges = initialPermissionKeys.size !== currentPermissionKeys.size
     || [...initialPermissionKeys].some((key) => !currentPermissionKeys.has(key));
-  const unsavedPeriodChanges = currentPermissionKeys.size > 0 && directPeriodChanged
-    && (directStartsAt !== directGrantPeriod.data?.startsAt || directEndsAt !== directGrantPeriod.data?.endsAt);
+  const unsavedPeriodChanges = currentPermissionKeys.size > 0 && Boolean(periodSnapshot)
+    && ((Boolean(directStartsAt) && directStartsAt !== periodSnapshot?.startsAt)
+      || (Boolean(directEndsAt) && directEndsAt !== periodSnapshot?.endsAt));
   const hasUnsavedOpeningChanges = writable && Boolean(selected)
     && (unsavedPermissionChanges || unsavedPeriodChanges || revokeDirectSpaceIds.length > 0);
 
   function closeStudentDetail() {
-    if (createDirectGrant.isPending) {
+    if (createDirectGrant.isPending || checkingOpeningRef.current) {
       message.info({ content: '正在保存课程开通变更，请稍候。', key: 'saving-course-opening', duration: 2 });
       return;
     }
@@ -472,7 +479,7 @@ export default function Students({ user }: { user: CurrentUser }) {
     else setSelected(null);
   }
 
-  function submitDirectGrant() {
+  function confirmDirectGrantChanges() {
     const previous = selectionKeys(initialDirectSelections);
     const next = selectionKeys(directSelections);
     const removed = [...previous].filter((key) => !next.has(key));
@@ -488,6 +495,41 @@ export default function Students({ user }: { user: CurrentUser }) {
       cancelText: '暂不取消',
       onOk: () => createDirectGrant.mutate()
     });
+  }
+
+  async function submitDirectGrant() {
+    if (checkingOpeningRef.current || createDirectGrant.isPending) return;
+    if (!periodSnapshot) {
+      confirmDirectGrantChanges();
+      return;
+    }
+    checkingOpeningRef.current = true;
+    setCheckingOpening(true);
+    try {
+      const latest = await getData<DirectGrantPeriodDefault>('/grants/direct/default');
+      const previousTerm = periodSnapshot.currentTerm && openingTermInfo(periodSnapshot.currentTerm).label;
+      const latestTerm = latest.currentTerm && openingTermInfo(latest.currentTerm).label;
+      if (previousTerm !== latestTerm || periodSnapshot.startsAt !== latest.startsAt || periodSnapshot.endsAt !== latest.endsAt) {
+        Modal.confirm({
+          title: '校历或默认有效期已更新',
+          content: <>
+            <div>最新当前 Term：{latestTerm ?? '未能确定'}</div>
+            {!unsavedPeriodChanges && <div>新开通范围的最新默认有效期：{latest.startsAt} 至 {latest.endsAt}</div>}
+            <div>已保留本次勾选。请核对所选期次和课程后再保存。</div>
+          </>,
+          okText: '确认所选范围并保存',
+          cancelText: '返回核对',
+          onOk: confirmDirectGrantChanges
+        });
+        return;
+      }
+      confirmDirectGrantChanges();
+    } catch {
+      message.error('未能核对最新的开通时间，请重试保存。');
+    } finally {
+      checkingOpeningRef.current = false;
+      setCheckingOpening(false);
+    }
   }
 
   function revokePackageOpening(packageId: string, packageName: string) {
@@ -755,6 +797,7 @@ export default function Students({ user }: { user: CurrentUser }) {
                 label: '课程开通',
                 children: selected ? (
                   <CourseOpeningPanel
+                    key={selected.id}
                     detail={detail.data}
                     revokeDirectSpaceIds={revokeDirectSpaceIds}
                     onRevokeDirectSpaceIdsChange={setRevokeDirectSpaceIds}
@@ -763,17 +806,18 @@ export default function Students({ user }: { user: CurrentUser }) {
                     learningSpaces={learningSpaces.data ?? []}
                     loadingLearningSpaces={learningSpaces.isLoading}
                     learningSpacesError={Boolean(learningSpaces.error)}
-                    periodLoading={directGrantPeriod.isLoading}
-                    periodError={Boolean(directGrantPeriod.error)}
+                    periodLoading={periodLoading || (!periodSnapshot && !periodError)}
+                    periodError={periodError}
+                    currentTerm={periodSnapshot?.currentTerm}
                     selections={directSelections}
                     initialSelections={initialDirectSelections}
-                    periodChanged={directPeriodChanged && (directStartsAt !== directGrantPeriod.data?.startsAt || directEndsAt !== directGrantPeriod.data?.endsAt)}
+                    periodChanged={unsavedPeriodChanges}
                     startsAt={directStartsAt}
                     endsAt={directEndsAt}
-                    submitting={createDirectGrant.isPending}
+                    submitting={createDirectGrant.isPending || checkingOpening}
                     onSelectionsChange={setDirectSelections}
-                    onStartsAtChange={(value) => { setDirectStartsAt(value); setDirectPeriodChanged(true); }}
-                    onEndsAtChange={(value) => { setDirectEndsAt(value); setDirectPeriodChanged(true); }}
+                    onStartsAtChange={setDirectStartsAt}
+                    onEndsAtChange={setDirectEndsAt}
                     onSubmit={submitDirectGrant}
                     onRevokePackage={revokePackageOpening}
                   />
@@ -1174,6 +1218,7 @@ function CourseOpeningPanel({
   learningSpacesError,
   periodLoading,
   periodError,
+  currentTerm,
   selections,
   initialSelections,
   periodChanged,
@@ -1196,6 +1241,7 @@ function CourseOpeningPanel({
   learningSpacesError: boolean;
   periodLoading: boolean;
   periodError: boolean;
+  currentTerm?: DirectGrantPeriodDefault['currentTerm'];
   selections: DirectGrantSelection[];
   initialSelections: DirectGrantSelection[];
   periodChanged: boolean;
@@ -1210,9 +1256,8 @@ function CourseOpeningPanel({
 }) {
   const matrix = detail.openingMatrix ?? [];
   const historicalGrants = detail.grants.filter((grant) => grant.openingBlockedReason);
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16, width: '100%' }}>
-      {historicalGrants.length > 0 && <Card title="已有开通记录">
+  const history = historicalGrants.length > 0 && (
+    <details className="student-opening-history"><summary>已有开通记录（{historicalGrants.length}）</summary><Card size="small">
         <Typography.Paragraph type="secondary">以下范围暂不可新增开通。已有权限和有效期保留，可明确撤销。</Typography.Paragraph>
         <Space direction="vertical" style={{ width: '100%' }}>
           {historicalGrants.map((grant) => {
@@ -1234,16 +1279,23 @@ function CourseOpeningPanel({
             </Card>;
           })}
         </Space>
-      </Card>}
-      {!writable ? <CourseOpeningMatrix matrix={matrix} learningSpaces={learningSpaces} selections={selections} onSelectionsChange={onSelectionsChange} readOnly /> : <DirectGrantPanel
+    </Card></details>
+  );
+  if (!writable) return <>
+    {history}
+    <CourseOpeningMatrix matrix={matrix} learningSpaces={learningSpaces} selections={selections} onSelectionsChange={onSelectionsChange} readOnly />
+  </>;
+  return <DirectGrantPanel
       pendingRevokeCount={revokeDirectSpaceIds.length}
       student={student}
+      history={history}
       matrix={matrix}
       learningSpaces={learningSpaces}
       loadingLearningSpaces={loadingLearningSpaces}
       learningSpacesError={learningSpacesError}
       periodLoading={periodLoading}
       periodError={periodError}
+      currentTerm={currentTerm}
       selections={selections}
       initialSelections={initialSelections}
       periodChanged={periodChanged}
@@ -1255,9 +1307,7 @@ function CourseOpeningPanel({
       onEndsAtChange={onEndsAtChange}
       onSubmit={onSubmit}
       onRevokePackage={onRevokePackage}
-    />}
-    </div>
-  );
+    />;
 }
 
 const openingContentLabels: Record<StudentOpeningCell['contentTypeCode'], string> = {
@@ -1274,12 +1324,32 @@ const openingTerms = [
   { semester: 'S2', phase: 'Q2', label: 'Term 4 · S2 Q2' }
 ];
 
+function openingTermInfo(space?: Pick<LearningSpace, 'semester' | 'phase'>) {
+  const semester = space?.semester?.trim() || '';
+  const phase = space?.phase?.trim() || '';
+  const index = openingTerms.findIndex((term) => term.semester === semester && term.phase === phase);
+  return {
+    key: JSON.stringify([semester, phase]),
+    semester,
+    label: openingTerms[index]?.label
+      ?? [semesterLabel(semester) || '未设置学期', phase || (semester && '未设置阶段')].filter(Boolean).join(' · '),
+    order: index >= 0 ? index : openingTerms.length + (semester ? 0 : 1)
+  };
+}
+
+function compareOpeningTerms(a: ReturnType<typeof openingTermInfo>, b: ReturnType<typeof openingTermInfo>) {
+  return a.order - b.order || a.label.localeCompare(b.label, 'zh-CN', { numeric: true });
+}
+
 function CourseOpeningMatrix({
   matrix,
   learningSpaces,
   selections,
   onSelectionsChange,
   onRevokePackage,
+  currentTermKey,
+  termPicker,
+  pendingOpenSpaceIds,
   readOnly = false
 }: {
   matrix: StudentOpeningScope[];
@@ -1287,6 +1357,9 @@ function CourseOpeningMatrix({
   selections: DirectGrantSelection[];
   onSelectionsChange: (values: DirectGrantSelection[]) => void;
   onRevokePackage?: (packageId: string, packageName: string) => void;
+  currentTermKey?: string;
+  termPicker?: ReactNode;
+  pendingOpenSpaceIds?: ReadonlySet<string>;
   readOnly?: boolean;
 }) {
   const selectionFor = (learningSpaceId: string) => selections.find((selection) => selection.learningSpaceId === learningSpaceId)?.contentTypeCodes ?? [];
@@ -1301,22 +1374,15 @@ function CourseOpeningMatrix({
   };
 
   const spacesById = new Map(learningSpaces.map((space) => [space.id, space]));
-  const groups = new Map<string, { label: string; semester: string; order: number; scopes: StudentOpeningScope[] }>();
+  const groups = new Map<string, ReturnType<typeof openingTermInfo> & { scopes: StudentOpeningScope[] }>();
   matrix.forEach((scope) => {
-    const space = spacesById.get(scope.learningSpaceId);
-    const semester = space?.semester?.trim() || '';
-    const phase = space?.phase?.trim() || '';
-    const termIndex = openingTerms.findIndex((term) => term.semester === semester && term.phase === phase);
-    const key = JSON.stringify([semester, phase]);
-    const label = openingTerms[termIndex]?.label
-      ?? [semesterLabel(semester) || '未设置学期', phase || (semester && '未设置阶段')].filter(Boolean).join(' · ');
-    const order = termIndex >= 0 ? termIndex : openingTerms.length + (semester ? 0 : 1);
-    const group = groups.get(key) ?? { label, semester, order, scopes: [] };
+    const term = openingTermInfo(spacesById.get(scope.learningSpaceId));
+    const group = groups.get(term.key) ?? { ...term, scopes: [] };
     group.scopes.push(scope);
-    groups.set(key, group);
+    groups.set(term.key, group);
   });
-  const sortedGroups = Array.from(groups).sort(([, a], [, b]) =>
-    a.order - b.order || a.label.localeCompare(b.label, 'zh-CN', { numeric: true })
+  const sortedGroups = Array.from(groups.values()).sort((a, b) =>
+    Number(b.key === currentTermKey) - Number(a.key === currentTermKey) || compareOpeningTerms(a, b)
   );
   const semesterColors: Record<string, { background: string; border: string; tag: string }> = {
     S1: { background: '#f0f7ff', border: '#d6e8ff', tag: 'blue' },
@@ -1326,13 +1392,27 @@ function CourseOpeningMatrix({
 
   return (
     <Space direction="vertical" size={10} style={{ width: '100%' }}>
-      {sortedGroups.map(([key, { label, semester, scopes }]) => {
-        const colors = semesterColors[semester] ?? { background: '#fafafa', border: '#e8e8e8', tag: 'default' };
+      {sortedGroups.map(({ key, label, semester, scopes }, index) => {
+        const isCurrent = key === currentTermKey;
+        const colors = isCurrent ? { background: '#f1faf3', border: '#90ca9d', tag: 'blue' }
+          : semesterColors[semester] ?? { background: '#fafafa', border: '#e8e8e8', tag: 'default' };
         return <section role="region" aria-label={label} key={key} style={{ background: colors.background, border: `1px solid ${colors.border}`, borderRadius: 8, padding: 12 }}>
-          <div style={{ marginBottom: 10 }}><Tag color={colors.tag}>{label}</Tag><Typography.Text type="secondary">{scopes.length} 个课程范围</Typography.Text></div>
+          <div className="student-opening-term-header">
+            <Space wrap size={6}>
+              <Tag color={colors.tag}>{label}</Tag>
+              {isCurrent && <Tag color="green">当前 Term</Tag>}
+              <Typography.Text type="secondary">{scopes.length} 个课程范围</Typography.Text>
+            </Space>
+            {index === 0 && termPicker}
+          </div>
           <Space direction="vertical" size={10} style={{ width: '100%' }}>
               {scopes.map((scope) => (
-                <Card size="small" key={scope.learningSpaceId} title={scope.name}>
+                <Card size="small" id={`opening-${scope.learningSpaceId}`} key={scope.learningSpaceId} title={
+                  <Space wrap>
+                    {scope.name}
+                    {pendingOpenSpaceIds?.has(scope.learningSpaceId) && <Tag color="green">待开通</Tag>}
+                  </Space>
+                }>
                   <Space wrap size={[20, 8]} aria-label={`${scope.name}学科权限`}>
                     <Typography.Text type="secondary">开通权限</Typography.Text>
                     {scope.content.filter((cell) => cell.contentTypeCode !== 'download').map((cell) => {
@@ -1397,6 +1477,7 @@ function CourseOpeningMatrix({
 
 function DirectGrantPanel({
   student,
+  history,
   pendingRevokeCount,
   matrix,
   learningSpaces,
@@ -1404,6 +1485,7 @@ function DirectGrantPanel({
   learningSpacesError,
   periodLoading,
   periodError,
+  currentTerm,
   selections,
   initialSelections,
   periodChanged,
@@ -1417,6 +1499,7 @@ function DirectGrantPanel({
   onRevokePackage
 }: {
   student: Student;
+  history: ReactNode;
   pendingRevokeCount: number;
   matrix: StudentOpeningScope[];
   learningSpaces: LearningSpace[];
@@ -1424,6 +1507,7 @@ function DirectGrantPanel({
   learningSpacesError: boolean;
   periodLoading: boolean;
   periodError: boolean;
+  currentTerm?: DirectGrantPeriodDefault['currentTerm'];
   selections: DirectGrantSelection[];
   initialSelections: DirectGrantSelection[];
   periodChanged: boolean;
@@ -1438,6 +1522,12 @@ function DirectGrantPanel({
 }) {
   const [selectedSubject, setSelectedSubject] = useState<string>();
   const [selectedOnly, setSelectedOnly] = useState(false);
+  const [termOverride, setTermOverride] = useState<string>();
+  const [scopeToReveal, setScopeToReveal] = useState<string>();
+  const currentTermKey = currentTerm ? openingTermInfo(currentTerm).key : undefined;
+  const selectedTerm = termOverride ?? (selectedOnly ? undefined : currentTermKey);
+  const spacesById = new Map(learningSpaces.map((space) => [space.id, space]));
+  const termFor = (id: string) => openingTermInfo(spacesById.get(id));
   const subjectFilters = useMemo(() => {
     const counts = new Map<string, { id: string; subject: string; count: number; sortOrder: number }>();
     matrix.forEach((space) => {
@@ -1452,34 +1542,59 @@ function DirectGrantPanel({
   const selectedSpaceIds = new Set(matrix.filter((space) => space.content.some((cell) =>
     cell.packageOpened ? cell.opened : selections.some((selection) => selection.learningSpaceId === space.learningSpaceId && selection.contentTypeCodes.includes(cell.contentTypeCode))
   )).map((space) => space.learningSpaceId));
-  const visibleMatrix = matrix.filter((space) => (!selectedSubject || space.subjectId === selectedSubject) && (!selectedOnly || openedSpaceIds.has(space.learningSpaceId)))
+  const availableTerms = new Map(matrix.map((scope) => {
+    const term = termFor(scope.learningSpaceId);
+    return [term.key, term] as const;
+  }));
+  const termOptions = [...availableTerms.values()].sort(compareOpeningTerms);
+  const otherTermCount = termOptions.filter((term) => term.key !== currentTermKey).length;
+  const visibleMatrix = matrix.filter((space) => (!selectedSubject || space.subjectId === selectedSubject)
+    && (!selectedOnly || openedSpaceIds.has(space.learningSpaceId))
+    && (selectedTerm ? termFor(space.learningSpaceId).key === selectedTerm : selectedOnly))
     .sort((a, b) => Number(openedSpaceIds.has(b.learningSpaceId)) - Number(openedSpaceIds.has(a.learningSpaceId)));
   const previousKeys = selectionKeys(initialSelections);
   const nextKeys = selectionKeys(selections);
   const changedSpaceIds = new Set([...previousKeys, ...nextKeys].filter((key) => previousKeys.has(key) !== nextKeys.has(key)).map((key) => key.split(':')[0]));
+  const previouslySelectedSpaces = new Set(initialSelections.map((selection) => selection.learningSpaceId));
+  const pendingOpenSpaceIds = new Set(selections
+    .filter((selection) => !previouslySelectedSpaces.has(selection.learningSpaceId) && !openedSpaceIds.has(selection.learningSpaceId))
+    .map((selection) => selection.learningSpaceId));
   const hasPeriodChange = periodChanged && nextKeys.size > 0;
   const hasChanges = changedSpaceIds.size > 0 || hasPeriodChange || pendingRevokeCount > 0;
+  const changedScopes = matrix.filter((scope) => changedSpaceIds.has(scope.learningSpaceId));
+  const addedOnly = changedScopes.length > 0 && changedScopes.every((scope) => pendingOpenSpaceIds.has(scope.learningSpaceId));
+  const changedTerms = [...new Set(changedScopes.map((scope) => termFor(scope.learningSpaceId).label.split(' · ')[0]))];
+  const firstChangedScope = changedScopes[0];
+  const periodScopeNames = matrix.filter((scope) => selections.some((selection) => selection.learningSpaceId === scope.learningSpaceId))
+    .map((scope) => `${termFor(scope.learningSpaceId).label} · ${scope.name}`);
   const selectedSubjectCount = new Set(matrix.filter((space) => selectedSpaceIds.has(space.learningSpaceId)).map((space) => space.subjectId)).size;
   useEffect(() => {
     if (selectedSubject && !subjectFilters.some((subject) => subject.id === selectedSubject)) setSelectedSubject(undefined);
   }, [selectedSubject, subjectFilters]);
+  useEffect(() => {
+    if (!scopeToReveal) return;
+    document.getElementById(`opening-${scopeToReveal}`)?.scrollIntoView({ block: 'nearest' });
+    setScopeToReveal(undefined);
+  }, [scopeToReveal]);
+  const termPicker = termOptions.length > 0 && (!currentTermKey || selectedTerm !== currentTermKey || otherTermCount > 0) && (
+    <Dropdown trigger={['click']} menu={{
+      selectedKeys: selectedTerm ? [selectedTerm] : [],
+      items: termOptions.map((term) => ({ key: term.key, label: term.label })),
+      onClick: ({ key }) => setTermOverride(key)
+    }}>
+      <Button size="small" aria-label="选择学期">
+        {selectedTerm === currentTermKey && currentTermKey ? `其他 Term（${otherTermCount}）` : '切换 Term'} <DownOutlined />
+      </Button>
+    </Dropdown>
+  );
   return (
     <div className="student-opening-panel">
-      <Alert
-        type="info"
-        showIcon
-        message="选择要开通的学科及权限"
-        description="套餐已开通的内容会自动勾选；可点击名称查看来源，误开套餐可撤销该学生的套餐权限。单独开通内容可直接勾选或取消。"
-      />
       <div>
-        <Typography.Text strong>学科范围</Typography.Text>
-        <Typography.Paragraph type="secondary" style={{ margin: '4px 0 10px' }}>
-          按学科选择课程学习、讲义查看或习题练习权限，保存后生效。选择课程学习会同时勾选讲义、习题并包含讲义下载权限；经过或点击名称可查看资源明细。
-        </Typography.Paragraph>
         <Space direction="vertical" size={8} style={{ width: '100%', marginBottom: 12 }}>
           <Space wrap size={[8, 8]}>
+            <Typography.Text strong>学科范围</Typography.Text>
             <Tag color="blue">当前年级：{student.grade}</Tag>
-            <Typography.Text strong style={{ color: '#45947d' }}>{subjectFilters.length} 门学科 · {matrix.length} 个课程范围；已选 {selectedSubjectCount} 门学科，{selectedSpaceIds.size} 个课程范围</Typography.Text>
+            <Typography.Text type="secondary">{subjectFilters.length} 门学科 · {matrix.length} 个课程范围；已选 {selectedSubjectCount} 门学科，{selectedSpaceIds.size} 个课程范围</Typography.Text>
           </Space>
           <div role="group" aria-label="科目筛选">
             <Space wrap size={[8, 8]}>
@@ -1497,40 +1612,48 @@ function DirectGrantPanel({
                   {subjectLabel(subject)}（{count}）
                 </Button>
               ))}
-              <Button size="small" type={selectedOnly ? 'primary' : 'default'} onClick={() => setSelectedOnly((value) => !value)}>
+              <Button size="small" type={selectedOnly ? 'primary' : 'default'} onClick={() => {
+                setSelectedOnly(!selectedOnly);
+                setTermOverride(undefined);
+              }}>
                 仅看已开通范围（{openedSpaceIds.size}）
               </Button>
             </Space>
           </div>
-          <Typography.Text type="secondary">括号内为课程范围数量</Typography.Text>
           {selectedSpaceIds.size > 0 && (
             <Space wrap size={[6, 6]} aria-label="已选课程范围快捷筛选">
               <Typography.Text type="secondary">已选范围：</Typography.Text>
               {matrix.filter((space) => selectedSpaceIds.has(space.learningSpaceId)).map((space) => (
-                <Button key={space.learningSpaceId} size="small" type={selectedSubject === space.subjectId && selectedOnly ? 'primary' : 'default'} onClick={() => { setSelectedSubject(space.subjectId); setSelectedOnly(false); }}>
+                <Button key={space.learningSpaceId} size="small" onClick={() => {
+                  setSelectedSubject(space.subjectId);
+                  setSelectedOnly(false);
+                  setTermOverride(termFor(space.learningSpaceId).key);
+                  setScopeToReveal(space.learningSpaceId);
+                }}>
                   {space.name}
                 </Button>
               ))}
             </Space>
           )}
         </Space>
-        {loadingLearningSpaces ? <Skeleton active paragraph={{ rows: 3 }} /> : learningSpacesError ? (
+        {loadingLearningSpaces || periodLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : learningSpacesError ? (
           <Alert type="error" showIcon message="学科范围加载失败，请关闭抽屉后重试。" />
         ) : matrix.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该年级还没有可开通的学科。" />
         ) : visibleMatrix.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选条件下暂无学科。" />
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={selectedTerm
+            ? `${selectedTerm === currentTermKey ? '当前 Term' : '所选 Term'}在当前筛选条件下暂无课程范围。`
+            : selectedOnly ? '当前筛选条件下暂无已开通范围。' : '未能确定当前 Term，请选择要开通的期次。'}>
+            {termPicker}
+          </Empty>
         ) : (
-          <Space direction="vertical" size={10} style={{ width: '100%' }}>
-            <CourseOpeningMatrix matrix={visibleMatrix} learningSpaces={learningSpaces} selections={selections} onSelectionsChange={onSelectionsChange} onRevokePackage={onRevokePackage} />
-          </Space>
+          <CourseOpeningMatrix matrix={visibleMatrix} learningSpaces={learningSpaces} selections={selections} currentTermKey={currentTermKey}
+            termPicker={termPicker} pendingOpenSpaceIds={pendingOpenSpaceIds} onSelectionsChange={onSelectionsChange} onRevokePackage={onRevokePackage} />
         )}
       </div>
+      {history}
       <section className="student-opening-period">
         <Typography.Text strong>生效时间</Typography.Text>
-        <Typography.Paragraph type="secondary" style={{ margin: '4px 0 10px' }}>
-          已按当前学期校历节点带入：未过期中取期中，过了期中取期末；如本次开通有特殊安排，可在保存前调整。
-        </Typography.Paragraph>
         {periodLoading ? <Skeleton active paragraph={{ rows: 1 }} /> : (
           <>
             <div className="student-opening-period-grid">
@@ -1539,6 +1662,7 @@ function DirectGrantPanel({
                 <Input
                   type="date"
                   aria-label="开通日期"
+                  disabled={periodError}
                   value={startsAt.slice(0, 10)}
                   onChange={(event) => onStartsAtChange(event.target.value)}
                 />
@@ -1548,6 +1672,7 @@ function DirectGrantPanel({
                 <Input
                   type="date"
                   aria-label="结束日期"
+                  disabled={periodError}
                   value={endsAt.slice(0, 10)}
                   min={startsAt.slice(0, 10) || undefined}
                   onChange={(event) => onEndsAtChange(event.target.value)}
@@ -1557,21 +1682,29 @@ function DirectGrantPanel({
             <Alert
               type={periodError ? 'warning' : 'success'}
               showIcon
-              message={periodError ? '暂未读取到当前学期校历节点，已使用默认日期' : '日期已按当前学期期中/期末节点带入'}
-              description={periodError ? '请确认校历配置后再保存，系统也会在服务端按当前学期期中/期末节点重新校验。' : '未手动调整时，保存将继续使用服务端按当前学期期中/期末节点计算的时间。'}
+              message={periodError ? '暂未读取到默认生效时间' : '默认日期适用于新开通的课程范围'}
+              description={periodError ? '重新打开课程开通可重试。' : '手动改期会同时更新所有已选的单独开通范围，包括筛选后不可见的范围。'}
             />
           </>
         )}
       </section>
       <div className="student-opening-actions">
         <div className="student-opening-actions-summary">
-          <Typography.Text strong aria-live="polite">{hasChanges ? (pendingRevokeCount > 0 ? `将撤销 ${pendingRevokeCount} 个历史范围的直接权限${changedSpaceIds.size > 0 ? `，并修改 ${changedSpaceIds.size} 个课程范围` : ''}` : changedSpaceIds.size > 0 ? `将修改 ${changedSpaceIds.size} 个课程范围的权限` : '将更新单独开通权限的生效时间') : '暂无变更'}</Typography.Text>
-          <Typography.Text type="secondary">{hasPeriodChange ? '本次同时更新单独开通权限的生效时间' : hasChanges ? '保存后生效' : '勾选或取消权限后可保存'}</Typography.Text>
-          {changedSpaceIds.size > 0 && <details><summary>查看变更明细</summary>{matrix.filter((scope) => changedSpaceIds.has(scope.learningSpaceId)).map((scope) => {
+          <Typography.Text strong aria-live="polite">{hasChanges ? (pendingRevokeCount > 0 ? `将撤销 ${pendingRevokeCount} 个历史范围的直接权限${changedSpaceIds.size > 0 ? `，并修改 ${changedSpaceIds.size} 个课程范围` : ''}` : addedOnly ? `新增 ${changedScopes.length} 个课程范围` : changedSpaceIds.size > 0 ? `将修改 ${changedSpaceIds.size} 个课程范围的权限` : '将更新单独开通权限的生效时间') : '暂无变更'}</Typography.Text>
+          {firstChangedScope && <Typography.Text type="secondary" className="student-opening-change-caption">
+            {changedTerms.join('、')} · {firstChangedScope.name}{changedScopes.length > 1 && ` 等 ${changedScopes.length} 个范围`}
+          </Typography.Text>}
+          {hasPeriodChange && <Typography.Text type="warning" className="student-opening-change-caption">
+            将统一改期 {periodScopeNames.length} 个单独开通范围
+          </Typography.Text>}
+          {(changedScopes.length > 0 || hasPeriodChange) && <details><summary>查看变更明细</summary>{changedScopes.map((scope) => {
             const added = scope.content.filter((cell) => !previousKeys.has(`${scope.learningSpaceId}:${cell.contentTypeCode}`) && nextKeys.has(`${scope.learningSpaceId}:${cell.contentTypeCode}`));
             const removed = scope.content.filter((cell) => previousKeys.has(`${scope.learningSpaceId}:${cell.contentTypeCode}`) && !nextKeys.has(`${scope.learningSpaceId}:${cell.contentTypeCode}`));
-            return <div key={scope.learningSpaceId}>{scope.name}：{added.length > 0 && `新增 ${added.map((cell) => openingContentLabels[cell.contentTypeCode]).join('、')}`}{added.length > 0 && removed.length > 0 && '；'}{removed.length > 0 && `取消单独开通 ${removed.map((cell) => openingContentLabels[cell.contentTypeCode]).join('、')}`}</div>;
-          })}</details>}
+            return <div key={scope.learningSpaceId}>{termFor(scope.learningSpaceId).label} · {scope.name}：{added.length > 0 && `新增 ${added.map((cell) => openingContentLabels[cell.contentTypeCode]).join('、')}`}{added.length > 0 && removed.length > 0 && '；'}{removed.length > 0 && `取消单独开通 ${removed.map((cell) => openingContentLabels[cell.contentTypeCode]).join('、')}`}</div>;
+          })}{hasPeriodChange && <>
+            <div>新有效期 {startsAt || '默认开通日期'} 至 {endsAt || '默认结束日期'}</div>
+            {periodScopeNames.map((name) => <div key={name}>{name}</div>)}
+          </>}</details>}
         </div>
         <Button
           type="primary"

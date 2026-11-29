@@ -12,6 +12,18 @@
     <view class="notice-student-action">{{studentCount > 1 ? "Switch Student" : "Profile"}} ›</view>
   </view>
 
+  <view class="official-account-slot {{showNativeOfficialAccount ? 'official-account-slot-native' : ''}}">
+    <official-account wx:if="{{showNativeOfficialAccount}}" binderror="onOfficialAccountError" />
+    <view wx:else class="official-account-card">
+      <view class="official-account-avatar">S</view>
+      <view class="official-account-info">
+        <view class="official-account-name">Starline Learning</view>
+        <view class="official-account-subtitle">Starline updates on WeChat</view>
+      </view>
+      <button class="official-account-button" bindtap="openOfficialAccountGuide">{{officialAccountQrCode ? 'View QR Code' : 'How to Follow'}}</button>
+    </view>
+  </view>
+
   <view class="notice-tabs">
     <view wx:for="{{filters}}" wx:key="label" class="notice-tab {{item.className}}" data-filter="{{item.label}}" bindtap="changeFilter">{{item.displayLabel}}</view>
   </view>
@@ -47,6 +59,24 @@
         <view class="notice-target">{{item.studentDisplay || item.scopeText}}</view>
       </view>
       <view class="notice-arrow">{{item.destinationPath ? '›' : ''}}</view>
+    </view>
+  </view>
+  <view wx:if="{{showOfficialAccountGuide}}" class="official-guide-layer">
+    <view class="official-guide-backdrop" bindtap="closeOfficialAccountGuide"></view>
+    <view class="official-guide-sheet">
+      <view class="official-guide-header">
+        <view class="official-guide-title">Follow on WeChat</view>
+        <view class="official-guide-close" bindtap="closeOfficialAccountGuide" aria-label="Close">×</view>
+      </view>
+      <view wx:if="{{officialAccountQrCode}}" class="official-guide-qr-wrap">
+        <image class="official-guide-qr" src="{{officialAccountQrCode}}" mode="aspectFit" show-menu-by-longpress="{{true}}" binderror="onOfficialAccountQrError" bindtap="previewOfficialAccountQrCode" />
+        <view class="official-guide-hint">Press and hold the QR code to open it in WeChat.</view>
+      </view>
+      <view class="official-guide-instruction">{{officialAccountQrCode ? 'Or search in WeChat and tap Follow:' : 'Search in WeChat and tap Follow:'}}</view>
+      <view class="official-guide-account">
+        <view class="official-guide-account-name">{{officialAccountName}}</view>
+        <button class="official-guide-copy" bindtap="copyOfficialAccountName">Copy</button>
+      </view>
     </view>
   </view>
 </view>

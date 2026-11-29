@@ -106,7 +106,7 @@ test('四年级五科矩阵在桌面紧凑展示，窄屏可横向查看', async
   await expect(overview.getByRole('button', { name: '七年级 Geography 全部班型 8人', exact: true })).toBeVisible();
 });
 
-test('课程权限按四个 Term 分组，跨筛选勾选仍按原协议保存', async ({ page }) => {
+test('默认展示当前 Term，开通本期时保留隐藏的旧权限且不提交改期', async ({ page }, testInfo) => {
   const student = { id: 'semester-student', name: '学期检查学生', grade: '四年级', phone: '', accountStatus: '正常', learningStatus: '未开始', activeOpenings: [], openedPackages: [], openedPackageRefs: [], streakDays: 0, badgeCount: 0 };
   // 名称刻意不带期次，验证分组使用课程范围的结构化字段。
   const spaces = [
@@ -120,8 +120,22 @@ test('课程权限按四个 Term 分组，跨筛选勾选仍按原协议保存',
   ].map(space => ({ grade: '四年级', phase: 'Q1', level: 'S', status: '启用', ...space }));
   const matrix = [...spaces, { id: 'missing', name: '历史英语范围', subject: 'English' }].map(space => ({
     learningSpaceId: space.id, name: space.name, subject: space.subject, subjectId: space.subject, subjectSortOrder: space.subject === 'English' ? 1 : 2,
-    content: ['course', 'handout', 'question', 'download'].map(contentTypeCode => ({ contentTypeCode, opened: space.id === 'locked', packageOpened: space.id === 'locked', directOpened: false, packageNames: space.id === 'locked' ? ['数学套餐'] : [], packageGrants: [], items: [] }))
+    content: ['course', 'handout', 'question', 'download'].map(contentTypeCode => ({
+      contentTypeCode,
+      opened: space.id === 'locked' || (space.id === 'first' && contentTypeCode === 'question'),
+      packageOpened: space.id === 'locked',
+      directOpened: space.id === 'first' && contentTypeCode === 'question',
+      packageNames: space.id === 'locked' ? ['数学套餐'] : [],
+      packageGrants: [],
+      items: []
+    }))
   }));
+  const oldGrant = {
+    packageId: 'old-direct', studentId: student.id, isDirect: true, learningSpaceIds: ['first'],
+    permissionState: '生效中', contentTypes: ['题'], startsAt: '2026-09-02', effectiveUntil: '2027-01-04'
+  };
+  let currentTerm: { semester: string; phase: string } | undefined = { semester: 'S1', phase: 'Q2' };
+  const defaults = { startsAt: '2026-11-17', endsAt: '2027-01-15' };
   let saved: unknown;
   await page.addInitScript(() => localStorage.setItem('starline_admin_token', 'test-token'));
   await page.route('**/api/**', async route => {
@@ -130,8 +144,8 @@ test('课程权限按四个 Term 分组，跨筛选勾选仍按原协议保存',
     if (path.endsWith('/auth/me')) data = { userId: 'test', name: '测试管理员', roles: ['super_admin'] };
     else if (path.endsWith('/grants/direct') && route.request().method() === 'PUT') {
       saved = route.request().postDataJSON(); data = { studentName: student.name };
-    } else if (path.endsWith('/grants/direct/default')) data = { startsAt: '2026-11-17', endsAt: '2027-01-15' };
-    else if (path.endsWith('/students/semester-student')) data = { student, grants: [], openingMatrix: matrix, permissions: {}, learningRecords: [], notices: [], logs: [] };
+    } else if (path.endsWith('/grants/direct/default')) data = { ...defaults, currentTerm };
+    else if (path.endsWith('/students/semester-student')) data = { student, grants: [oldGrant], openingMatrix: matrix, permissions: {}, learningRecords: [], notices: [], logs: [] };
     else if (path.endsWith('/students')) data = [student];
     else if (path.endsWith('/learning-spaces')) data = spaces;
     await route.fulfill({ json: { code: 0, message: 'ok', data } });
@@ -139,43 +153,76 @@ test('课程权限按四个 Term 分组，跨筛选勾选仍按原协议保存',
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto('/students');
   await page.getByRole('button', { name: '课程开通', exact: true }).click();
-  const first = page.getByRole('region', { name: 'Term 1 · S1 Q1', exact: true });
-  const third = page.getByRole('region', { name: 'Term 3 · S2 Q1', exact: true });
+  const drawer = page.getByRole('dialog');
+  const chooseTerm = async (name: string) => {
+    await drawer.getByLabel('选择学期').click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  const first = drawer.getByRole('region', { name: 'Term 1 · S1 Q1', exact: true });
+  const current = drawer.getByRole('region', { name: 'Term 2 · S1 Q2', exact: true });
+  const subjectFilters = drawer.getByRole('group', { name: '科目筛选' });
+  await expect(current).toContainText('当前 Term');
+  await expect(current).toContainText('英语进阶阶段');
+  await expect(current.getByRole('checkbox', { name: '课程学习' })).toBeInViewport();
+  await expect(first.getByRole('checkbox', { name: '课程学习' }).first()).not.toBeVisible();
+
+  await chooseTerm('Term 1 · S1 Q1');
   await expect(first).toContainText('英语上阶段');
-  await expect(first).toContainText('2 个课程范围');
-  await expect(page.getByRole('region', { name: 'Term 2 · S1 Q2', exact: true })).toContainText('英语进阶阶段');
-  await expect(third).toContainText('英语下阶段');
-  await expect(page.getByRole('region', { name: 'Term 4 · S2 Q2', exact: true })).toContainText('英语期末阶段');
-  const regionNames = await page.locator('.student-opening-panel [role=region]').evaluateAll(elements => elements.map(el => el.getAttribute('aria-label')));
-  expect(regionNames.slice(0, 4)).toEqual(['Term 1 · S1 Q1', 'Term 2 · S1 Q2', 'Term 3 · S2 Q1', 'Term 4 · S2 Q2']);
-  expect(regionNames.slice(4)).toHaveLength(3);
-  expect(await first.evaluate(el => getComputedStyle(el).backgroundColor)).not.toEqual(await third.evaluate(el => getComputedStyle(el).backgroundColor));
-  await expect(page.getByRole('region', { name: '暑期 · 未设置阶段', exact: true })).toContainText('暑期英语');
-  await expect(page.getByRole('region', { name: 'S1 第一学期 · 未设置阶段', exact: true })).toContainText('未设置阶段的英语');
-  await expect(page.getByRole('region', { name: '未设置学期', exact: true })).toContainText('历史英语范围');
+  await expect(first.locator('.ant-card').filter({ hasText: '英语上阶段' }).getByRole('checkbox', { name: '习题练习' })).toBeChecked();
   const locked = first.locator('.ant-card').filter({ hasText: '数学套餐范围' });
   await expect(locked.getByRole('checkbox', { name: '课程学习' })).toBeDisabled();
   await expect(locked.getByRole('checkbox', { name: '课程学习' })).toBeChecked();
-  const firstCourse = first.locator('.ant-card').filter({ hasText: '英语上阶段' }).getByRole('checkbox', { name: '课程学习' });
-  await firstCourse.check();
-  await expect(first.locator('.ant-card').filter({ hasText: '英语上阶段' }).getByRole('checkbox', { name: '讲义查看' })).toBeChecked();
-  await third.getByRole('checkbox', { name: '习题练习' }).check();
-  await page.getByRole('group', { name: '科目筛选' }).getByRole('button', { name: /Mathematics/ }).click();
-  await expect(third).toHaveCount(0);
-  await page.getByRole('group', { name: '科目筛选' }).getByRole('button', { name: /全部/ }).click();
-  await expect(firstCourse).toBeChecked();
-  await expect(third.getByRole('checkbox', { name: '习题练习' })).toBeChecked();
+  await chooseTerm('Term 3 · S2 Q1');
+  await expect(drawer.getByRole('region', { name: 'Term 3 · S2 Q1', exact: true })).toContainText('英语下阶段');
+  await chooseTerm('Term 4 · S2 Q2');
+  await expect(drawer.getByRole('region', { name: 'Term 4 · S2 Q2', exact: true })).toContainText('英语期末阶段');
+  await chooseTerm('暑期 · 未设置阶段');
+  await expect(drawer.getByRole('region', { name: '暑期 · 未设置阶段', exact: true })).toContainText('暑期英语');
+  await chooseTerm('S1 第一学期 · 未设置阶段');
+  await expect(drawer.getByRole('region', { name: 'S1 第一学期 · 未设置阶段', exact: true })).toContainText('未设置阶段的英语');
+  await chooseTerm('未设置学期');
+  await expect(drawer.getByRole('region', { name: '未设置学期', exact: true })).toContainText('历史英语范围');
+
+  await chooseTerm('Term 2 · S1 Q2');
+  await subjectFilters.getByRole('button', { name: /English/ }).click();
+  const currentCourse = current.getByRole('checkbox', { name: '课程学习' });
+  await currentCourse.check();
+  await expect(current.getByRole('checkbox', { name: '讲义查看' })).toBeChecked();
+  await subjectFilters.getByRole('button', { name: /Mathematics/ }).click();
+  await expect(currentCourse).not.toBeVisible();
+  await subjectFilters.getByRole('button', { name: /English/ }).click();
+  await expect(currentCourse).toBeChecked();
+
+  const endingDate = drawer.getByLabel('结束日期');
+  await endingDate.fill('2027-02-02');
+  await endingDate.fill(defaults.endsAt);
+  const summary = drawer.locator('.student-opening-actions');
+  await expect(summary).toContainText('Term 2');
+  await expect(summary).toContainText('英语进阶阶段');
   await page.mouse.move(0, 0);
-  await page.locator('.ant-drawer-body').screenshot({ path: '/tmp/starline-term-groups-desktop.png' });
+  await page.screenshot({ path: testInfo.outputPath('current-term-opening-desktop.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await first.scrollIntoViewIfNeeded();
-  expect(await first.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.locator('.ant-drawer-body').screenshot({ path: '/tmp/starline-term-groups-narrow.png' });
-  await page.getByRole('region', { name: '未设置学期', exact: true }).scrollIntoViewIfNeeded();
-  await page.locator('.ant-drawer-body').screenshot({ path: '/tmp/starline-term-groups-fallback.png' });
-  await page.getByRole('button', { name: /保存变更/ }).click();
+  expect(await current.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  currentTerm = { semester: 'S2', phase: 'Q1' };
+  await drawer.getByRole('button', { name: /保存变更/ }).click();
+  const calendarChange = page.getByRole('dialog', { name: '校历或默认有效期已更新' });
+  await expect(calendarChange).toContainText('Term 3');
+  await calendarChange.getByRole('button', { name: '返回核对' }).click();
+  expect(saved).toBeUndefined();
+  await expect(currentCourse).toBeChecked();
+  currentTerm = { semester: 'S1', phase: 'Q2' };
+  await drawer.getByRole('button', { name: /保存变更/ }).click();
   await expect.poll(() => saved).toEqual({ studentId: student.id, revokeDirectLearningSpaceIds: [], selections: [
-    { learningSpaceId: 'first', contentTypeCodes: ['course', 'handout', 'question', 'download'] },
-    { learningSpaceId: 'second', contentTypeCodes: ['question'] }
+    { learningSpaceId: 'first', contentTypeCodes: ['question'] },
+    { learningSpaceId: 'second-term', contentTypeCodes: ['course', 'handout', 'question', 'download'] }
   ] });
+
+  currentTerm = undefined;
+  await page.reload();
+  await page.getByRole('button', { name: '课程开通', exact: true }).click();
+  await expect(drawer.getByLabel('选择学期')).toBeVisible();
+  await expect(currentCourse).not.toBeVisible();
+  await expect(first.getByRole('checkbox', { name: '课程学习' }).first()).not.toBeVisible();
+  await chooseTerm('Term 1 · S1 Q1');
+  await expect(first.locator('.ant-card').filter({ hasText: '英语上阶段' }).getByRole('checkbox', { name: '习题练习' })).toBeChecked();
 });

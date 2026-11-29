@@ -185,8 +185,14 @@ type DirectGrantReplaceRequest struct {
 // directly granted learning content. The server picks the current semester's
 // midterm, or the final date after midterm has passed.
 type DirectGrantPeriodDefault struct {
-	StartsAt string `json:"startsAt"`
-	EndsAt   string `json:"endsAt"`
+	StartsAt    string            `json:"startsAt"`
+	EndsAt      string            `json:"endsAt"`
+	CurrentTerm *GrantOpeningTerm `json:"currentTerm,omitempty"`
+}
+
+type GrantOpeningTerm struct {
+	Semester string `json:"semester"`
+	Phase    string `json:"phase"`
 }
 
 type DirectGrantResult struct {

@@ -765,7 +765,7 @@ test('点击学生课程标签进入课程开通矩阵', async ({ page }) => {
   await expect(drawer.getByText(studentName, { exact: true }).first()).toBeVisible();
   await expect(drawer.getByRole('tab', { name: '课程开通' })).toHaveAttribute('aria-selected', 'true');
   await expect(drawer.getByText('学科范围', { exact: true })).toBeVisible();
-  await expect(drawer.getByText('选择要开通的学科及权限', { exact: true })).toBeVisible();
+  await expect(drawer.getByRole('group', { name: '科目筛选' })).toBeVisible();
 });
 
 test('学生详情以卡片列表展示学习记录', async ({ page }) => {
@@ -842,7 +842,7 @@ test('校区管理员可在课程开通矩阵查看明细并调整内容', async
   const drawer = page.locator('.ant-drawer-content').last();
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole('tab', { name: '课程开通' })).toHaveAttribute('aria-selected', 'true');
-  await expect(drawer.getByText('选择要开通的学科及权限', { exact: true })).toBeVisible();
+  await expect(drawer.getByRole('group', { name: '科目筛选' })).toBeVisible();
   await expect(drawer.getByText('学科范围', { exact: true })).toBeVisible();
   await expect(drawer.getByText(/当前年级：/)).toBeVisible();
   await expect(drawer.getByLabel('开通日期')).toBeVisible();
@@ -1309,11 +1309,14 @@ for (const revokeLegacy of [false, true]) {
     await expect(filters.getByRole('button')).toHaveText(['全部（2）', 'English（1）', 'History（1）', '仅看已开通范围（0）']);
     await expect(filters.getByText(/政治|生物|Integrated Science/)).toHaveCount(0);
     await expect(drawer.getByText('2 门学科 · 2 个课程范围；已选 0 门学科，0 个课程范围')).toBeVisible();
+    await drawer.getByText('已有开通记录（1）', { exact: true }).click();
     await expect(drawer.getByText('学科不存在：政治')).toBeVisible();
     await expect(drawer.getByText(/2098-09-01 至 2099-01-01 · 未开始/)).toBeVisible();
     await expect.poll(() => drawer.locator('.ant-drawer-body').evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: test.info().outputPath('opening-preview.png'), animations: 'disabled' });
     await filters.getByRole('button', { name: 'English（1）', exact: true }).click();
+    await drawer.getByLabel('选择学期').click();
+    await page.getByRole('menuitem', { name: '未设置学期', exact: true }).click();
     await drawer.getByRole('checkbox', { name: '习题练习', exact: true }).check();
     if (revokeLegacy) {
       await drawer.getByRole('button', { name: '撤销此项直接权限' }).click();

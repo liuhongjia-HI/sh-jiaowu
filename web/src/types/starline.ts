@@ -367,6 +367,7 @@ export type DirectGrantReplaceRequest = {
 };
 
 export type DirectGrantPeriodDefault = {
+  currentTerm?: { semester: 'S1' | 'S2'; phase: 'Q1' | 'Q2' };
   startsAt: string;
   endsAt: string;
 };

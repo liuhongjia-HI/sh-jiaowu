@@ -2488,8 +2488,31 @@ button.schedule-block:hover {
 
 .student-opening-panel {
   display: grid;
-  gap: 20px;
+  gap: 14px;
   width: 100%;
+}
+
+.student-opening-term-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.student-opening-history {
+  padding: 10px 12px;
+  border: 1px solid #e3eaf0;
+  border-radius: 8px;
+}
+
+.student-opening-history summary {
+  cursor: pointer;
+}
+
+.student-opening-history[open] summary {
+  margin-bottom: 8px;
 }
 
 .student-opening-period-grid {
@@ -2537,6 +2560,11 @@ button.schedule-block:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.student-opening-actions-summary .student-opening-change-caption {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .student-package-expiry {

@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"starline/learning-api/internal/domain/learning"
 )
@@ -98,7 +99,10 @@ func (s *MemoryStore) DirectGrantPeriodDefault() learning.DirectGrantPeriodDefau
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	startsAt, endsAt := s.defaultDirectGrantPeriod()
-	return learning.DirectGrantPeriodDefault{StartsAt: startsAt, EndsAt: endsAt}
+	today := time.Now().In(studentCalendarZone).Format(time.DateOnly)
+	return learning.DirectGrantPeriodDefault{
+		StartsAt: startsAt, EndsAt: endsAt, CurrentTerm: s.currentGrantOpeningTerm(today),
+	}
 }
 
 func (s *MemoryStore) CreateGrant(operator string, req learning.GrantCreateRequest) (learning.GrantPreview, error) {

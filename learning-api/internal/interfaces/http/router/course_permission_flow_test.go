@@ -3,9 +3,12 @@ package router_test
 import (
 	"fmt"
 	"net/http"
-	"starline/learning-api/internal/domain/learning"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
+
+	"starline/learning-api/internal/domain/learning"
 )
 
 func useS1Q1Calendar(t *testing.T, app *testApp, admin string) {
@@ -15,6 +18,63 @@ func useS1Q1Calendar(t *testing.T, app *testApp, admin string) {
 	calendar := fmt.Sprintf(`[{"academicYear":"%d.%d学年","semester":"S1","startDate":%q,"midtermDate":%q,"endDate":%q}]`,
 		startYear, startYear+1, now.AddDate(0, 0, -30).Format(time.DateOnly), now.AddDate(0, 0, 30).Format(time.DateOnly), now.AddDate(0, 0, 60).Format(time.DateOnly))
 	app.doJSON(t, http.MethodPut, "/api/settings", admin, learning.SettingUpdateRequest{Key: "academicCalendar", Value: calendar}, http.StatusOK, nil)
+}
+
+func TestCurrentTermOpeningPreservesOldGrantAndDates(t *testing.T) {
+	app := newTestApp(t)
+	defer app.close()
+	admin := app.loginAdmin(t, "13800000002")
+	now := time.Now().In(time.FixedZone("Asia/Shanghai", 8*60*60))
+	date := func(offset int) string { return now.AddDate(0, 0, offset).Format(time.DateOnly) }
+	const oldSpace = "space-g05-english-s1-q1"
+	const newSpace = "space-g05-english-s1-q2"
+	calendar := fmt.Sprintf(`[{"academicYear":"test","semester":"S1","startDate":%q,"midtermDate":%q,"endDate":%q}]`, date(-30), date(-2), date(60))
+	app.doJSON(t, http.MethodPut, "/api/settings", admin, learning.SettingUpdateRequest{Key: "academicCalendar", Value: calendar}, http.StatusOK, nil)
+	var term learning.DirectGrantPeriodDefault
+	app.doJSON(t, http.MethodGet, "/api/grants/direct/default", admin, nil, http.StatusOK, &term)
+	if term.CurrentTerm == nil || *term.CurrentTerm != (learning.GrantOpeningTerm{Semester: "S1", Phase: "Q2"}) || term.EndsAt != date(60) {
+		t.Fatalf("unexpected opening defaults: %+v", term)
+	}
+
+	var student learning.Student
+	app.doJSON(t, http.MethodPost, "/api/students", admin, learning.StudentUpsertRequest{Name: "本期开通测试", Phone: "18600009877", Grade: "五年级", AccountStatus: "正常"}, http.StatusOK, &student)
+	app.doJSON(t, http.MethodPost, "/api/grants/direct", admin, learning.DirectGrantCreateRequest{
+		StudentID: student.ID, LearningSpaceIDs: []string{oldSpace}, ContentTypeCodes: []string{"course"}, StartsAt: date(-24), EndsAt: date(12),
+	}, http.StatusOK, nil)
+	findGrant := func(space string) learning.StudentGrant {
+		t.Helper()
+		var detail learning.StudentDetail
+		app.doJSON(t, http.MethodGet, "/api/students/"+student.ID, admin, nil, http.StatusOK, &detail)
+		for _, grant := range detail.Grants {
+			if grant.IsDirect && len(grant.LearningSpaceIDs) == 1 && grant.LearningSpaceIDs[0] == space {
+				return grant
+			}
+		}
+		t.Fatalf("missing direct grant for %s", space)
+		return learning.StudentGrant{}
+	}
+	old := findGrant(oldSpace)
+	app.doJSON(t, http.MethodPut, "/api/grants/direct", admin, learning.DirectGrantReplaceRequest{
+		StudentID: student.ID, Selections: []learning.DirectGrantSelection{
+			{LearningSpaceID: oldSpace, ContentTypeCodes: []string{"course"}},
+			{LearningSpaceID: newSpace, ContentTypeCodes: []string{"course"}},
+		},
+	}, http.StatusOK, nil)
+	if got := findGrant(oldSpace); !reflect.DeepEqual(got, old) {
+		t.Fatalf("old grant changed: before %+v, after %+v", old, got)
+	}
+	if opened := findGrant(newSpace); opened.PermissionState != "生效中" || opened.EffectiveUntil != term.EndsAt {
+		t.Fatalf("current grant not active with expected date: %+v", opened)
+	}
+	token := app.login(t, "/api/auth/demo-student-login", map[string]string{"phone": student.Phone, "password": "123456"})
+	var study learning.StudentStudyBoard
+	app.doJSON(t, http.MethodGet, "/api/student/study", token, nil, http.StatusOK, &study)
+	matches := func(space string) func(learning.StudentCourseCard) bool {
+		return func(card learning.StudentCourseCard) bool { return card.Course.LearningSpaceID == space }
+	}
+	if !slices.ContainsFunc(study.Courses, matches(newSpace)) || !slices.ContainsFunc(study.HistoryCourses, matches(oldSpace)) {
+		t.Fatalf("unexpected student course lists: current %+v, history %+v", study.Courses, study.HistoryCourses)
+	}
 }
 
 // The real router/auth/service runs against a disposable store, without MySQL writes.

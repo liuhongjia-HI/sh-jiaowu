@@ -17,6 +17,8 @@ import ReviewsPage from './ReviewsPage';
 import { ResourceFilterTags } from '../../components/ResourceFilterTags';
 import { CourseDirectorySync } from './CourseDirectorySync';
 
+type FamilyScopeFilters = { grade?: string; subject?: string; term?: string };
+
 export default function ContentPage({ user }: { user?: CurrentUser }) {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'courses';
@@ -79,6 +81,9 @@ function CourseCatalog({ user, onViewMaterials }: { user?: CurrentUser; onViewMa
   const familyPagination = useListPagination('course-families', 10, JSON.stringify([keyword, gradeFilter, subjectFilter, termFilter, statusFilter]));
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [familyScopeKey, setFamilyScopeKey] = useState<string>();
+  const [familyFilters, setFamilyFilters] = useState<FamilyScopeFilters>({});
+  const [familyScopeSearch, setFamilyScopeSearch] = useState('');
+  const [familySelection, setFamilySelection] = useState<{ scope: string; ids: string[] }>();
   const [familySpaceIDs, setFamilySpaceIDs] = useState<string[]>([]);
   const [familySetupOpen, setFamilySetupOpen] = useState(false);
   const [familyEditing, setFamilyEditing] = useState<CourseFamily | null>(null);
@@ -92,6 +97,7 @@ function CourseCatalog({ user, onViewMaterials }: { user?: CurrentUser; onViewMa
   const courses = useQuery({ queryKey: ['content'], queryFn: () => getData<Course[]>('/courses') });
   const families = useQuery({ queryKey: ['course-families'], queryFn: () => getData<CourseFamily[]>('/course-families') });
   const spaces = useQuery({ queryKey: ['learning-spaces-for-content'], queryFn: () => getData<LearningSpace[]>('/learning-spaces') });
+  const { refetch: refetchSpaces } = spaces;
   const subjectCatalog = useSubjectCatalog();
   const canManage = Boolean(user?.roles.some((role) => (['ops_staff', 'campus_admin', 'super_admin'].includes(role) || role === 'teacher' && user?.teacherLibrary?.canManageCourses !== false)));
   const unrestricted = Boolean(user?.roles.some((role) => ['ops_staff', 'campus_admin', 'super_admin'].includes(role)));
@@ -229,16 +235,44 @@ function CourseCatalog({ user, onViewMaterials }: { user?: CurrentUser; onViewMa
     return !keyword.trim() || `${family.name} ${family.grade} ${family.subject} ${family.courses.map((course) => spaceById.get(course.learningSpaceId || '')?.level || '').join(' ')}`.toLowerCase().includes(keyword.trim().toLowerCase());
   });
   const scopeSpaces = (spaces.data ?? []).filter((space) => space.status !== '停用' && space.selectable !== false && (unrestricted || (user?.learningSpaceIds ?? []).includes(space.id)));
-  const scopeGroups = Array.from(new Map(scopeSpaces.map((space) => [familyScopeOf(space), { value: familyScopeOf(space), label: `${space.grade} · ${subjectLabel(space.subject)} · ${semesterLabel(space.semester)} · ${phaseLabel(space.phase)}` }])).values());
-  const selectedFamilySpaces = scopeSpaces.filter((space) => familyScopeOf(space) === familyScopeKey);
+  const activeFamilyFilters = availableFamilyFilters(scopeSpaces, familyFilters);
+  const familySubjectSpaces = scopeSpaces.filter(space => matchesFamilyFilters(space, { grade: activeFamilyFilters.grade }));
+  const familyTermSpaces = familySubjectSpaces.filter(space => matchesFamilyFilters(space, { subject: activeFamilyFilters.subject }));
+  const filteredScopeSpaces = familyTermSpaces.filter(space => matchesFamilyFilters(space, { term: activeFamilyFilters.term }));
+  const scopeGroups = Array.from(new Map(filteredScopeSpaces.map(space => {
+    const value = familyScopeOf(space);
+    const label = `${space.grade} · ${subjectLabel(space.subject)} · ${semesterLabel(space.semester)} · ${phaseLabel(space.phase)}`;
+    return [value, { value, label, search: `${label} ${space.subject} ${subjectSearchAliases(space.subject)}`.toLowerCase() }];
+  })).values());
+  const effectiveFamilyScope = scopeGroups.some(group => group.value === familyScopeKey) ? familyScopeKey : scopeGroups.length === 1 ? scopeGroups[0].value : undefined;
+  const selectedFamilySpaces = scopeSpaces.filter(space => familyScopeOf(space) === effectiveFamilyScope);
+  const selectedFamilyIDs = familySelection && familySelection.scope === effectiveFamilyScope
+    ? familySelection.ids.filter(id => selectedFamilySpaces.some(space => space.id === id))
+    : [];
+  const selectedScope = selectedFamilySpaces[0];
+  const existingFamilyCount = selectedScope ? (families.data ?? []).filter(family => matchesFamilyFilters(family, {
+    grade: selectedScope.grade, subject: selectedScope.subject, term: termKey(selectedScope.semester, selectedScope.phase)
+  })).length : 0;
+  function updateFamilyFilters(nextFilters: FamilyScopeFilters) {
+    const filters = availableFamilyFilters(scopeSpaces, nextFilters);
+    const keepsScope = selectedFamilySpaces.some(space => matchesFamilyFilters(space, filters));
+    setFamilyFilters(filters);
+    setFamilyScopeSearch('');
+    setFamilyScopeKey(keepsScope ? effectiveFamilyScope : undefined);
+    if (!keepsScope) setFamilySelection(undefined);
+  }
   function startFamilyCreate() {
+    setFamilyFilters({ grade: gradeFilter, subject: subjectFilter, term: termFilter });
+    setFamilyScopeSearch('');
     setFamilyScopeKey(undefined);
+    setFamilySelection(undefined);
     setFamilySpaceIDs([]);
     setFamilySetupOpen(true);
   }
   function continueFamilyCreate() {
-    const first = scopeSpaces.find((space) => space.id === familySpaceIDs[0]);
+    const first = selectedFamilySpaces.find(space => space.id === selectedFamilyIDs[0]);
     if (!first) return;
+    setFamilySpaceIDs(selectedFamilyIDs);
     familyForm.setFieldsValue({ name: `${first.grade}${first.subject} ${first.semester} ${first.phase} 课程`, grade: first.grade, subject: first.subject, learningSpaceId: first.id, curriculum: [], status: '启用' });
     setFamilySetupOpen(false);
     setFamilyCreateOpen(true);
@@ -405,13 +439,32 @@ function CourseCatalog({ user, onViewMaterials }: { user?: CurrentUser; onViewMa
         ))}
         {rows.length > 10 && <Pagination current={currentPage} pageSize={10} total={rows.length} showSizeChanger={false} onChange={(nextPage) => setPage(nextPage)} style={{ marginTop: 16 }} />}
       </Card>
-      <Modal title="新增课程系列 · 选择班型" open={familySetupOpen} onCancel={() => setFamilySetupOpen(false)} onOk={continueFamilyCreate} okText="下一步：编辑共享目录" okButtonProps={{ disabled: !familySpaceIDs.length }}>
-        <Typography.Paragraph type="secondary">选择一个年级、学科、学期和阶段，再勾选本次实际开设的班型。班型来自现有学习空间配置。</Typography.Paragraph>
-        <Select showSearch optionFilterProp="label" aria-label="课程系列范围" placeholder="选择课程范围" style={{ width: '100%', marginBottom: 16 }} value={familyScopeKey} options={scopeGroups} onChange={(value) => { setFamilyScopeKey(value); setFamilySpaceIDs([]); }} />
-        <Checkbox.Group value={familySpaceIDs} onChange={(values) => setFamilySpaceIDs(values.map(String))} style={{ display: 'grid', gap: 10 }}>
-          {selectedFamilySpaces.map((space) => <Checkbox key={space.id} value={space.id}>{space.level || '未标记'} · {formatLearningSpace(space)}</Checkbox>)}
-        </Checkbox.Group>
-        {familyScopeKey && selectedFamilySpaces.length === 0 && <Alert type="warning" message="该范围暂无可用班型" style={{ marginTop: 12 }} />}
+      <Modal title="新增课程系列 · 选择班型" width={720} open={familySetupOpen} onCancel={() => setFamilySetupOpen(false)} onOk={continueFamilyCreate} okText="下一步：编辑共享目录" okButtonProps={{ disabled: !selectedFamilyIDs.length }}>
+        {spaces.isPending && <Skeleton active paragraph={{ rows: 3 }} />}
+        {spaces.isError && <Alert type="error" message="课程范围加载失败" action={<Button size="small" onClick={() => refetchSpaces()}>重试</Button>} />}
+        {spaces.isSuccess && !scopeSpaces.length && <Alert type="info" message="当前账号没有可用的课程范围" />}
+        {spaces.isSuccess && scopeSpaces.length > 0 && <>
+          <Typography.Paragraph type="secondary">点击标签或搜索课程范围，再勾选本次开设的班型。</Typography.Paragraph>
+          <ResourceFilterTags label="年级" value={activeFamilyFilters.grade} options={gradeOptions().filter(option => scopeSpaces.some(space => space.grade === option.value))} onChange={grade => updateFamilyFilters({ ...activeFamilyFilters, grade })} />
+          <ResourceFilterTags label="学科" value={activeFamilyFilters.subject} options={familySubjectOptions(familySubjectSpaces, activeFamilyFilters.subject)} onChange={subject => updateFamilyFilters({ ...activeFamilyFilters, subject })} />
+          <ResourceFilterTags label="学习阶段" value={activeFamilyFilters.term} options={termOptions(familyTermSpaces)} onChange={term => updateFamilyFilters({ ...activeFamilyFilters, term })} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12 }}>
+            <label htmlFor="family-scope-select">课程范围</label>
+            <Button size="small" type="link" disabled={!Object.values(activeFamilyFilters).some(Boolean) && !familyScopeSearch} onClick={() => updateFamilyFilters({})}>清空筛选</Button>
+          </div>
+          <Select id="family-scope-select" showSearch allowClear={scopeGroups.length > 1} aria-label="课程系列范围" placeholder="搜索或选择课程范围" style={{ width: '100%', marginTop: 6 }} value={effectiveFamilyScope} options={scopeGroups}
+            searchValue={familyScopeSearch} onSearch={setFamilyScopeSearch} onBlur={() => setFamilyScopeSearch('')}
+            filterOption={(input, option) => input.toLowerCase().trim().split(/[\s·]+/).every(token => option?.search.includes(token))}
+            onChange={(value) => { setFamilyScopeKey(value); setFamilyScopeSearch(''); if (value !== effectiveFamilyScope) setFamilySelection(undefined); }}
+            notFoundContent="没有匹配的课程范围" />
+          {effectiveFamilyScope && <div style={{ marginTop: 16 }}>
+            <Typography.Paragraph strong id="family-level-label" style={{ marginBottom: 8 }}>本次开设班型</Typography.Paragraph>
+            <Checkbox.Group aria-labelledby="family-level-label" value={selectedFamilyIDs} onChange={values => setFamilySelection({ scope: effectiveFamilyScope, ids: values.map(String) })} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px' }}>
+              {selectedFamilySpaces.map(space => <Checkbox key={space.id} value={space.id}>{space.level || '未标记'}</Checkbox>)}
+            </Checkbox.Group>
+            {existingFamilyCount > 0 && <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>此范围已有 {existingFamilyCount} 个课程系列。如需为已有系列开班，可在课程列表选择「添加班型」。</Typography.Paragraph>}
+          </div>}
+        </>}
       </Modal>
       <Modal title="合并原有课程为共享目录" open={familyImportOpen} onCancel={() => setFamilyImportOpen(false)} onOk={() => familyImport.mutate()} okText="确认合并" okButtonProps={{ disabled: !familyImportName.trim() }} confirmLoading={familyImport.isPending}>
         <Typography.Paragraph>已选择 {selectedRowKeys.length} 门独立课程。系统会以第一门课程的目录为准，逐层比较其他课程的节点类型、名称和顺序。</Typography.Paragraph>
@@ -483,6 +536,19 @@ function familyScopeOf(space: LearningSpace) {
   return `${space.grade}::${space.subject}::${space.semester}::${space.phase}`;
 }
 
+function matchesFamilyFilters(scope: Pick<LearningSpace, 'grade' | 'subject' | 'semester' | 'phase'>, filters: FamilyScopeFilters) {
+  return (!filters.grade || scope.grade === filters.grade)
+    && (!filters.subject || subjectsMatch(scope.subject, filters.subject))
+    && (!filters.term || termKey(scope.semester, scope.phase) === filters.term);
+}
+
+function availableFamilyFilters(spaces: LearningSpace[], filters: FamilyScopeFilters): FamilyScopeFilters {
+  const grade = spaces.some(space => space.grade === filters.grade) ? filters.grade : undefined;
+  const subject = filters.subject && spaces.some(space => matchesFamilyFilters(space, { grade, subject: filters.subject })) ? filters.subject : undefined;
+  const term = filters.term && spaces.some(space => matchesFamilyFilters(space, { grade, subject, term: filters.term })) ? filters.term : undefined;
+  return { grade, subject, term };
+}
+
 function termOptions(spaces: LearningSpace[]) {
   const labels = new Map<string, string>();
   for (const space of spaces) {
@@ -500,4 +566,17 @@ function termOptions(spaces: LearningSpace[]) {
   return Array.from(labels.entries())
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([value, label]) => ({ value, label }));
+}
+
+function familySubjectOptions(spaces: LearningSpace[], selected?: string) {
+  const subjects = new Map<string, string>();
+  for (const { subject } of spaces) {
+    const label = subjectLabel(subject);
+    if (!subjects.has(label)) subjects.set(label, selected && subjectsMatch(subject, selected) ? selected : subject);
+  }
+  return Array.from(subjects, ([label, value]) => ({ label, value }));
+}
+
+function subjectSearchAliases(subject: string) {
+  return ['数学', '英语', '语文', '科学', '综合科学', '地理', '历史', '物理', '化学'].filter(alias => subjectsMatch(subject, alias)).join(' ');
 }

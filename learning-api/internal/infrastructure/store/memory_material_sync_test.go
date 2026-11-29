@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,6 +118,60 @@ func TestMaterialSyncAddsAlongsideExistingSameTag(t *testing.T) {
 	}
 	if !keptExisting || !addedSource {
 		t.Fatalf("sync should preserve the existing item and add the source item: %#v", matches)
+	}
+}
+
+func TestMaterialSyncPreservesSavedSourceOrderForNumberedFiles(t *testing.T) {
+	store, admin, source, target, _, _ := materialSyncFixture(t)
+	student, err := store.PrincipalByUserID("user-student-001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNames := []string{"HW_9.3 Roman daily life.pdf", "HD_9.1 The Roman Republic.pdf"}
+	var materialIDs []string
+	for index, name := range wantNames {
+		material, err := store.CreateMaterial("超级管理员", admin, learning.MaterialUploadRequest{
+			Title: name, CourseID: source.ID, LessonID: source.Curriculum[2].ID, TagCode: []string{"HW", "HD"}[index],
+			File: learning.FileAsset{ID: name, FileName: name, FileType: "PDF"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		materialIDs = append(materialIDs, material.ID)
+	}
+	req := learning.MaterialSyncRequest{
+		SourceCourseID: source.ID, SourceLessonID: source.Curriculum[2].ID, MaterialIDs: materialIDs,
+		Targets: []learning.MaterialSyncTarget{{CourseID: target.ID, LessonID: "splus-lesson"}},
+	}
+	preview, err := store.PreviewMaterialSync(admin, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Snapshot = preview.Snapshot
+	if _, err := store.SyncMaterials("超级管理员", admin, req); err != nil {
+		t.Fatal(err)
+	}
+	var targetNames []string
+	for _, item := range store.Materials(admin, learning.MaterialQuery{}) {
+		if item.CourseID == target.ID {
+			targetNames = append(targetNames, item.FileName)
+		}
+	}
+	if !slices.Equal(targetNames, wantNames) {
+		t.Fatalf("synced file order = %v, want %v", targetNames, wantNames)
+	}
+	detail, err := store.StudentCourseDetail(student, source.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var studentIDs []string
+	for _, station := range detail.Stations {
+		if slices.Contains(materialIDs, station.MaterialID) {
+			studentIDs = append(studentIDs, station.MaterialID)
+		}
+	}
+	if !slices.Equal(studentIDs, materialIDs) {
+		t.Fatalf("student file order = %v, want %v", studentIDs, materialIDs)
 	}
 }
 

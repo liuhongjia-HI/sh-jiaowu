@@ -22,14 +22,9 @@ func (s *MemoryStore) studentCourseStage() studentCourseStage {
 
 func (s *MemoryStore) studentCourseStageOn(today string) studentCourseStage {
 	if term, ok := s.findCalendarTermForDate(today); ok {
-		first := semesterFirstStage(term.Semester)
-		_, err := time.Parse(time.DateOnly, term.MidtermDate)
-		if first == 0 || err != nil || term.MidtermDate < term.StartDate || term.MidtermDate > term.EndDate {
+		current := calendarCourseStage(term, today)
+		if current == 0 {
 			return studentCourseStage{}
-		}
-		current := first
-		if today > term.MidtermDate {
-			current++
 		}
 		return studentCourseStage{current: current, past: current - 1, academicYear: term.AcademicYear, termStart: term.StartDate}
 	}
@@ -58,6 +53,37 @@ func (s *MemoryStore) studentCourseStageOn(today string) studentCourseStage {
 		return studentCourseStage{academicYear: nextTerm.AcademicYear, termStart: nextTerm.StartDate}
 	}
 	return stage
+}
+
+func calendarCourseStage(term academicCalendarTerm, today string) int {
+	first := semesterFirstStage(term.Semester)
+	if _, err := time.Parse(time.DateOnly, term.MidtermDate); first == 0 || err != nil ||
+		term.MidtermDate < term.StartDate || term.MidtermDate > term.EndDate {
+		return 0
+	}
+	if today > term.MidtermDate {
+		return first + 1
+	}
+	return first
+}
+
+func (s *MemoryStore) currentGrantOpeningTerm(today string) *learning.GrantOpeningTerm {
+	terms := s.calendarTermsForDate(today)
+	if len(terms) != 1 {
+		return nil
+	}
+	switch calendarCourseStage(terms[0], today) {
+	case 1:
+		return &learning.GrantOpeningTerm{Semester: "S1", Phase: "Q1"}
+	case 2:
+		return &learning.GrantOpeningTerm{Semester: "S1", Phase: "Q2"}
+	case 3:
+		return &learning.GrantOpeningTerm{Semester: "S2", Phase: "Q1"}
+	case 4:
+		return &learning.GrantOpeningTerm{Semester: "S2", Phase: "Q2"}
+	default:
+		return nil
+	}
 }
 
 func semesterFirstStage(semester string) int {

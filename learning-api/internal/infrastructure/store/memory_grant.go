@@ -588,10 +588,19 @@ func (s *MemoryStore) academicCalendarTerms() []academicCalendarTerm {
 // （系统当前学年）共用这一份匹配逻辑，确保“现在是哪个学年”和“某天属于哪个
 // 学年”是同一套口径，不会出现两套并行的判定规则。
 func (s *MemoryStore) findCalendarTermForDate(date string) (academicCalendarTerm, bool) {
-	target := strings.TrimSpace(date)
-	if _, err := time.Parse("2006-01-02", target); err != nil {
+	terms := s.calendarTermsForDate(date)
+	if len(terms) == 0 {
 		return academicCalendarTerm{}, false
 	}
+	return terms[0], true
+}
+
+func (s *MemoryStore) calendarTermsForDate(date string) []academicCalendarTerm {
+	target := strings.TrimSpace(date)
+	if _, err := time.Parse("2006-01-02", target); err != nil {
+		return nil
+	}
+	var matches []academicCalendarTerm
 	for _, term := range s.academicCalendarTerms() {
 		if _, err := time.Parse("2006-01-02", term.StartDate); err != nil {
 			continue
@@ -600,10 +609,10 @@ func (s *MemoryStore) findCalendarTermForDate(date string) (academicCalendarTerm
 			continue
 		}
 		if term.StartDate <= target && target <= term.EndDate {
-			return term, true
+			matches = append(matches, term)
 		}
 	}
-	return academicCalendarTerm{}, false
+	return matches
 }
 
 // resolveScheduleTerm 按开课日期落校历，判定这个班归属哪个学年、哪个学期。

@@ -2,6 +2,9 @@ const { updateNoticeBadge, refreshNoticeBadge } = require("../../utils/notice-ba
 const { request } = require("../../utils/request");
 const { gradeLabel } = require("../../utils/grade");
 
+const OFFICIAL_ACCOUNT_NAME = "星际线教育";
+const OFFICIAL_ACCOUNT_QR_CODE = "/assets/official-account-qr.jpg";
+
 Page({
   data: {
     loading: true,
@@ -24,19 +27,68 @@ Page({
     currentStudentName: "",
     currentStudentGrade: "",
     linkedStudentText: "",
-    studentCount: 0
+    studentCount: 0,
+    officialAccountName: OFFICIAL_ACCOUNT_NAME,
+    officialAccountQrCode: OFFICIAL_ACCOUNT_QR_CODE,
+    showNativeOfficialAccount: false,
+    showOfficialAccountGuide: false
   },
   onLoad() {
     this._skipInitialShowRefresh = true;
+    this.updateOfficialAccountEntry();
     this.loadNotices();
   },
   onShow() {
+    this.updateOfficialAccountEntry();
     refreshNoticeBadge();
     if (this._skipInitialShowRefresh) {
       this._skipInitialShowRefresh = false;
       return;
     }
     this.loadNotices();
+  },
+  updateOfficialAccountEntry() {
+    const entry = wx.getEnterOptionsSync ? wx.getEnterOptionsSync() : wx.getLaunchOptionsSync && wx.getLaunchOptionsSync();
+    const scene = entry && entry.scene;
+    if (this._officialAccountScene === scene) return;
+    this._officialAccountScene = scene;
+    const { miniProgram } = wx.getAccountInfoSync ? wx.getAccountInfoSync() : {};
+    const version = miniProgram && miniProgram.envVersion;
+    const nativeScene = [1047, 1124, 1089, 1038].includes(scene) ||
+      version === "trial" || (version === "develop" && scene === 1011);
+    const window = wx.getWindowInfo && wx.getWindowInfo();
+    // WeChat decides whether a recent-use or return entry retains native component access.
+    this.setData({
+      showNativeOfficialAccount: !!(nativeScene &&
+        (!window || window.windowWidth >= 300) &&
+        (!wx.canIUse || wx.canIUse("official-account")))
+    });
+  },
+  onOfficialAccountError() {
+    this.setData({ showNativeOfficialAccount: false });
+  },
+  openOfficialAccountGuide() {
+    this.setData({ showOfficialAccountGuide: true });
+  },
+  closeOfficialAccountGuide() {
+    this.setData({ showOfficialAccountGuide: false });
+  },
+  previewOfficialAccountQrCode() {
+    const url = this.data.officialAccountQrCode;
+    if (!url) return;
+    wx.previewImage({
+      urls: [url],
+      fail: () => wx.showToast({ title: "Could not open the QR code", icon: "none" })
+    });
+  },
+  onOfficialAccountQrError() {
+    this.setData({ officialAccountQrCode: "" });
+  },
+  copyOfficialAccountName() {
+    wx.setClipboardData({
+      data: this.data.officialAccountName,
+      fail: () => wx.showToast({ title: "Could not copy the name", icon: "none" })
+    });
   },
   loadNotices() {
     this.setData({ loading: true, error: "" });

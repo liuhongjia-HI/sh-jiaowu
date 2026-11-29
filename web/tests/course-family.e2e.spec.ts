@@ -1,5 +1,52 @@
 import { expect, test } from '@playwright/test';
 
+test('课程系列标签唯一命中后直接选班型，换范围时清除旧选择', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('手机号').fill('13800000001');
+  await page.getByLabel('密码').fill('123456');
+  await page.getByRole('button', { name: '进入工作台' }).click();
+  await expect(page.getByRole('heading', { name: '今日待办' })).toBeVisible();
+  await page.goto('/content');
+  const openSetup = page.getByRole('button', { name: '新增课程系列' });
+  const setup = page.getByRole('dialog', { name: '新增课程系列 · 选择班型' });
+  const grade = setup.getByRole('group', { name: '年级', exact: true });
+  const subject = setup.getByRole('group', { name: '学科', exact: true });
+  const term = setup.getByRole('group', { name: '学习阶段', exact: true });
+  const range = setup.getByRole('combobox', { name: '课程系列范围' });
+  const next = setup.getByRole('button', { name: '下一步：编辑共享目录' });
+  const advanced = setup.getByRole('checkbox', { name: /^S\+(?:\s|$)/ });
+
+  await openSetup.click();
+  await grade.getByRole('button', { name: '五年级', exact: true }).click();
+  await subject.getByRole('button', { name: 'English', exact: true }).click();
+  await term.getByRole('button', { name: /S1.*Q1/i }).click();
+  await expect(advanced).toBeVisible();
+  await expect(advanced).not.toBeChecked();
+  await expect(next).toBeDisabled();
+  await advanced.check();
+  await expect(next).toBeEnabled();
+
+  await term.getByRole('button', { name: '全部', exact: true }).click();
+  await expect(advanced).toBeChecked();
+  await term.getByRole('button', { name: /S2.*Q1/i }).click();
+  await expect(advanced).toBeVisible();
+  await expect(advanced).not.toBeChecked();
+  await expect(next).toBeDisabled();
+
+  await setup.getByRole('button', { name: /^取\s*消$/ }).click();
+  await expect(setup).toBeHidden();
+  const listGrade = page.locator('.course-filter-bar').getByRole('group', { name: '年级', exact: true });
+  await listGrade.getByRole('button', { name: '五年级', exact: true }).click();
+  await openSetup.click();
+  await expect(grade.getByRole('button', { name: '五年级', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await range.fill('五年级 英语 S2 Q2');
+  await expect(advanced).toHaveCount(0);
+  await page.locator('.ant-select-item-option').filter({ hasText: /五年级.*English.*S2.*Q2/i }).click();
+  await expect(advanced).toBeVisible();
+  await advanced.check();
+  await expect(next).toBeEnabled();
+});
+
 test('创建共享目录并动态添加班型', async ({ page }) => {
   const familyName = `共享目录界面验收 ${Date.now()}`;
   await page.goto('/login');
@@ -13,8 +60,8 @@ test('创建共享目录并动态添加班型', async ({ page }) => {
   const setup = page.getByRole('dialog', { name: '新增课程系列 · 选择班型' });
   await setup.getByRole('combobox', { name: '课程系列范围' }).fill('五年级');
   await page.locator('.ant-select-item-option').filter({ hasText: /五年级.*English.*S1.*Q1/ }).first().click();
-  await setup.locator('.ant-checkbox-wrapper').filter({ hasText: /^S\+ ·/ }).click();
-  await setup.locator('.ant-checkbox-wrapper').filter({ hasText: /^H ·/ }).click();
+  await setup.getByRole('checkbox', { name: 'S+', exact: true }).check();
+  await setup.getByRole('checkbox', { name: 'H', exact: true }).check();
   await setup.getByRole('button', { name: '下一步：编辑共享目录' }).click();
   const drawer = page.getByRole('dialog', { name: '新增课程系列 · 编辑共享目录' });
   await drawer.getByLabel('课程名称').fill(familyName);

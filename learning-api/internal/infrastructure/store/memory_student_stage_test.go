@@ -58,6 +58,39 @@ func TestStudentCourseStageCalendarBoundaries(t *testing.T) {
 	}
 }
 
+func TestCurrentGrantOpeningTermRequiresUnambiguousCalendarStage(t *testing.T) {
+	s := &MemoryStore{settings: map[string]string{"academicCalendar": `[
+		{"academicYear":"2026.2027学年","semester":"S1 第一学期","startDate":"2026-09-01","midtermDate":"2026-11-10","endDate":"2027-01-15"},
+		{"academicYear":"2026.2027学年","semester":"S2 第二学期","startDate":"2027-02-01","midtermDate":"2027-04-30","endDate":"2027-07-15"},
+		{"academicYear":"2027.2028学年","semester":"S1","startDate":"2027-09-01","endDate":"2028-01-15"},
+		{"academicYear":"2028.2029学年","semester":"S1","startDate":"2028-09-01","midtermDate":"2028-11-01","endDate":"2029-01-20"},
+		{"academicYear":"2028.2029学年","semester":"S2","startDate":"2029-01-20","midtermDate":"2029-04-30","endDate":"2029-07-15"}
+	]`}}
+	for _, tc := range []struct {
+		date, semester, phase string
+	}{
+		{"2026-08-31", "", ""},
+		{"2026-11-10", "S1", "Q1"},
+		{"2026-11-11", "S1", "Q2"},
+		{"2027-01-16", "", ""},
+		{"2027-02-01", "S2", "Q1"},
+		{"2027-05-01", "S2", "Q2"},
+		{"2027-11-10", "", ""},
+		{"2029-01-20", "", ""},
+	} {
+		t.Run(tc.date, func(t *testing.T) {
+			got := s.currentGrantOpeningTerm(tc.date)
+			if tc.semester == "" {
+				if got != nil {
+					t.Fatalf("unexpected term: %+v", got)
+				}
+			} else if got == nil || got.Semester != tc.semester || got.Phase != tc.phase {
+				t.Fatalf("got %+v, want %s %s", got, tc.semester, tc.phase)
+			}
+		})
+	}
+}
+
 func TestStudentCourseStageSwitchesHomeStudyAndPreview(t *testing.T) {
 	s := NewMemoryStore()
 	principal, err := s.PrincipalByUserID("user-student-001")

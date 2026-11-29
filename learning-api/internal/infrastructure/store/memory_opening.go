@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// openingSubject is shared by the picker and every grant write path. Existing
-// access checks deliberately do not use it: disabling a subject stops new sales.
+// openingSubject checks eligibility for a new or expanded grant. Existing
+// access is checked against the grants already issued to the student.
 func (s *MemoryStore) openingSubject(spaceID, grade string) (learning.SubjectMetadata, string) {
 	space, ok := s.findLearningSpace(spaceID)
 	if !ok {
@@ -26,26 +26,21 @@ func (s *MemoryStore) openingSubject(spaceID, grade string) (learning.SubjectMet
 	if index < 0 {
 		return meta, "课程年级不可用：" + grade
 	}
+	level := learningLevelOrDefault(strings.TrimSpace(space.Level))
+	for _, item := range s.gradeSubjectCatalogUnlocked() {
+		if item.Grade == grade && subjectsMatch(item.Subject, meta.Name) && item.Levels != nil {
+			if !containsString(item.Levels, level) {
+				return meta, "该班型已取消开设：" + space.Name
+			}
+			return meta, ""
+		}
+	}
 	levels := extraSubjectLevels(index)
 	for _, core := range demoSubjects {
 		if subjectsMatch(core, meta.Name) {
 			levels = levelsForGradeSubject(index, core)
 			break
 		}
-	}
-	for _, item := range s.gradeSubjectCatalogUnlocked() {
-		if item.Grade == grade && subjectsMatch(item.Subject, meta.Name) && item.Levels != nil {
-			// 班型配置限制新增课程/方案，不撤销历史方案的开通能力。
-			levels = append([]string(nil), item.Levels...)
-			if validLearningLevel(learningLevelOrDefault(space.Level)) {
-				levels = append(levels, learningLevelOrDefault(space.Level))
-			}
-			break
-		}
-	}
-	level := strings.TrimSpace(space.Level)
-	if level == "" {
-		level = "S"
 	}
 	if !containsString(levels, level) {
 		return meta, "该年级不开放此学科或等级：" + space.Name
