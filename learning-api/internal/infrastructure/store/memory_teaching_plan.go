@@ -140,9 +140,11 @@ func (s *MemoryStore) TeachingPlans(p learning.Principal) learning.TeachingPlanL
 			continue
 		}
 		seen[key] = true
-		out.UploadScopes = append(out.UploadScopes, learning.TeachingPlanScope{Grade: space.Grade, Subject: space.Subject})
+		_, reason := s.subjectAvailability(space.Subject)
+		active := reason == ""
+		out.UploadScopes = append(out.UploadScopes, learning.TeachingPlanScope{Grade: space.Grade, Subject: space.Subject, SubjectActive: active})
+		out.CanUpload = out.CanUpload || active
 	}
-	out.CanUpload = len(out.UploadScopes) > 0
 	for _, course := range s.courses {
 		if s.canViewPlan(p, course.Grade, course.Subject) {
 			if space, ok := s.findLearningSpace(course.LearningSpaceID); ok {
@@ -205,6 +207,9 @@ func (s *MemoryStore) CreateTeachingPlan(operator string, p learning.Principal, 
 		grade, subject := strings.TrimSpace(req.Grade), strings.TrimSpace(req.Subject)
 		if !work.canUploadPlan(p, grade, subject) {
 			return learning.TeachingPlan{}, errors.New("没有权限上传该年级学科的教案")
+		}
+		if _, reason := work.subjectAvailability(subject); reason != "" {
+			return learning.TeachingPlan{}, errors.New(reason)
 		}
 		if req.File.ID == "" || req.File.OriginalPath == "" {
 			return learning.TeachingPlan{}, errors.New("请选择教案文件")

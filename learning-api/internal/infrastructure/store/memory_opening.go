@@ -12,18 +12,9 @@ func (s *MemoryStore) openingSubject(spaceID, grade string) (learning.SubjectMet
 	if !ok {
 		return learning.SubjectMetadata{}, "课程范围不存在：" + spaceID
 	}
-	var meta learning.SubjectMetadata
-	for _, item := range s.subjects {
-		if subjectsMatch(item.Name, space.Subject) {
-			meta = item
-			break
-		}
-	}
-	if meta.ID == "" {
-		return meta, "学科不存在：" + space.Subject
-	}
-	if meta.Status != "启用" {
-		return meta, "学科已停用：" + meta.Name
+	meta, reason := s.subjectAvailability(space.Subject)
+	if reason != "" {
+		return meta, reason
 	}
 	if space.Status != learning.StatusEnabled {
 		return meta, "课程范围已停用：" + space.Name

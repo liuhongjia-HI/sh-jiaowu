@@ -27,8 +27,9 @@ type TeachingPlan struct {
 }
 
 type TeachingPlanScope struct {
-	Grade   string `json:"grade"`
-	Subject string `json:"subject"`
+	Grade         string `json:"grade"`
+	Subject       string `json:"subject"`
+	SubjectActive bool   `json:"subjectActive"`
 }
 
 type TeachingPlanCourse struct {

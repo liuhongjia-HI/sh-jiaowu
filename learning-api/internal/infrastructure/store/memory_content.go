@@ -953,7 +953,7 @@ func (s *MemoryStore) createQuestionUnlocked(operator string, principal learning
 			return work.createQuestionUnlocked(operator, principal, req)
 		})
 	}
-	item, err := s.questionFromRequest("qb-"+time.Now().Format("20060102150405.000000000"), principal, req)
+	item, err := s.questionFromRequest("qb-"+time.Now().Format("20060102150405.000000000"), principal, req, nil)
 	if err != nil {
 		return learning.QuestionBankItem{}, err
 	}
@@ -981,7 +981,7 @@ func (s *MemoryStore) updateQuestionUnlocked(operator string, principal learning
 		if !canEditQuestion(principal, s.questionBank[index]) {
 			return learning.QuestionBankItem{}, errors.New("只能编辑自己创建或有管理权限的题目")
 		}
-		item, err := s.questionFromRequest(id, principal, req)
+		item, err := s.questionFromRequest(id, principal, req, &s.questionBank[index])
 		if err != nil {
 			return learning.QuestionBankItem{}, err
 		}
@@ -998,7 +998,7 @@ func (s *MemoryStore) updateQuestionUnlocked(operator string, principal learning
 	return learning.QuestionBankItem{}, errors.New("题目不存在")
 }
 
-func (s *MemoryStore) questionFromRequest(id string, principal learning.Principal, req learning.QuestionBankUpsertRequest) (learning.QuestionBankItem, error) {
+func (s *MemoryStore) questionFromRequest(id string, principal learning.Principal, req learning.QuestionBankUpsertRequest, previous *learning.QuestionBankItem) (learning.QuestionBankItem, error) {
 	req.Title = strings.TrimSpace(req.Title)
 	req.Grade = strings.TrimSpace(req.Grade)
 	req.Semester = strings.TrimSpace(req.Semester)
@@ -1015,6 +1015,11 @@ func (s *MemoryStore) questionFromRequest(id string, principal learning.Principa
 	}
 	if !canSeeQuestionScope(principal, req.Grade, req.Semester, req.Subject, s.learningSpaces) {
 		return learning.QuestionBankItem{}, errors.New("不能维护未负责范围的题库")
+	}
+	if previous == nil || previous.Grade != req.Grade || previous.Semester != req.Semester || !subjectsMatch(previous.Subject, req.Subject) {
+		if _, reason := s.subjectAvailability(req.Subject); reason != "" {
+			return learning.QuestionBankItem{}, errors.New(reason)
+		}
 	}
 	if req.Stem == "" {
 		return learning.QuestionBankItem{}, errors.New("请输入题干")

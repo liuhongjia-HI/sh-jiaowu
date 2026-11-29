@@ -7,7 +7,7 @@ import { getData, postData, putData } from '../../services/http';
 import { ActionButton, CardList, InfoCard, ListViewToggle, useListViewMode } from '../../components/ListViews';
 import { QuestionDialog } from './ResourceDialogs';
 import { canUpload, hasAdminContentScope, normalizeQuestionForm, optionFromValues, questionTitle, questionTypeLabel, uniqueValues } from './resource-shared';
-import { gradeOptions, semesterOptions, subjectLabel, subjectOptions, useSubjectCatalog } from '../../utils/curriculum';
+import { gradeOptions, semesterOptions, subjectLabel, subjectOptions, subjectsMatch, useSubjectCatalog } from '../../utils/curriculum';
 import type { CurrentUser, LearningSpace, QuestionBankItem, QuestionBankUpsertRequest } from '../../types/starline';
 
 export default function QuestionsPage({ user }: { user?: CurrentUser }) {
@@ -31,7 +31,11 @@ export default function QuestionsPage({ user }: { user?: CurrentUser }) {
       return { unrestricted, gradeOptions: gradeOptions(), semesterOptions: currentSemesterOptions, spaces: [] as LearningSpace[], hasScope: true };
     }
     const allowedIDs = new Set(user?.learningSpaceIds ?? []);
-    const spaces = (learningSpaces.data ?? []).filter((space) => allowedIDs.has(space.id) && space.status === '启用');
+    const spaces = (learningSpaces.data ?? []).filter((space) => {
+      if (!allowedIDs.has(space.id) || space.status !== '启用') return false;
+      return space.subjectActive !== false || Boolean(editing && space.grade === editing.grade
+        && space.semester === editing.semester && subjectsMatch(space.subject, editing.subject));
+    });
     const allowedGrades = uniqueValues(spaces.map((space) => space.grade));
     const allowedSemesters = uniqueValues(spaces.map((space) => space.semester));
     return {
@@ -41,7 +45,7 @@ export default function QuestionsPage({ user }: { user?: CurrentUser }) {
       spaces,
       hasScope: spaces.length > 0
     };
-  }, [currentSemesterOptions, learningSpaces.data, user]);
+  }, [currentSemesterOptions, editing, learningSpaces.data, user]);
   const canManage = canUpload('homework', user);
   const save = useMutation({
     mutationFn: (values: QuestionBankUpsertRequest) => {
@@ -97,6 +101,6 @@ export default function QuestionsPage({ user }: { user?: CurrentUser }) {
       {viewMode === 'table' ? <Table rowKey="id" dataSource={paged} pagination={false} columns={[{ title: '题目', dataIndex: 'title', render: (title, row) => title || row.stem }, { title: '年级', dataIndex: 'grade' }, { title: '学期', dataIndex: 'semester' }, { title: '学科', dataIndex: 'subject', render: (value: string) => subjectLabel(value) }, { title: '题型', dataIndex: 'type' }, { title: '操作', render: (_: unknown, row: QuestionBankItem) => questionActions(row) }]} /> : <CardList rows={paged} rowKey={(item) => item.id} emptyText={keyword || gradeFilter || subjectFilter ? '没有符合条件的题目。' : '还没有题目，先新增一道题目。'} renderCard={(item) => <InfoCard title={item.title || questionTitle(item)} subtitle={`${item.grade} · ${item.semester} · ${subjectLabel(item.subject)}`} status={<Tag color={item.status === '启用' ? 'green' : 'default'}>{item.status || '启用'}</Tag>} fields={[{ label: '题型', value: questionTypeLabel(item.type) }, { label: '分值', value: `${item.score || 0} 分` }, { label: '题干', value: item.stem || '未填写', fullWidth: true }]} actions={questionActions(item)} />} />}
       {rows.length > 10 && <Pagination current={currentPage} pageSize={10} total={rows.length} showSizeChanger={false} onChange={setPage} style={{ marginTop: 16 }} />}
     </Card>}
-    <QuestionDialog form={form} open={open} editing={Boolean(editing)} loading={save.isPending} scopeLoading={!questionScope.unrestricted && learningSpaces.isLoading} scopeError={Boolean(!questionScope.unrestricted && learningSpaces.error)} gradeOptions={questionScope.gradeOptions} semesterOptions={questionScope.semesterOptions} allowedSpaces={questionScope.spaces} unrestricted={questionScope.unrestricted} hasScope={questionScope.hasScope} onCancel={() => setOpen(false)} onSubmit={(values) => save.mutate(values)} />
+    <QuestionDialog form={form} open={open} editing={Boolean(editing)} loading={save.isPending} scopeLoading={!questionScope.unrestricted && learningSpaces.isLoading} scopeError={Boolean(!questionScope.unrestricted && learningSpaces.error)} gradeOptions={questionScope.gradeOptions} semesterOptions={questionScope.semesterOptions} allowedSpaces={questionScope.spaces} unrestricted={questionScope.unrestricted} hasScope={questionScope.hasScope} onCancel={() => { setOpen(false); setEditing(null); }} onSubmit={(values) => save.mutate(values)} />
   </div>;
 }

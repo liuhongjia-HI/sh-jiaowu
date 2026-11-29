@@ -36,6 +36,7 @@ export function TeacherScopeFields({ form, spaces }: { form: FormInstance; space
   const groupedOptions = (selectedIds: string[], exact: boolean) => {
     const groups = new Map<string, { grade: string; subject: string; options: { value: string; label: string; disabled?: boolean }[] }>();
     for (const item of spaces) {
+      if (item.subjectActive === false && !selectedIds.includes(item.id)) continue;
       const grade = present(item.grade);
       const subject = present(subjectLabel(item.subject));
       const key = JSON.stringify([grade, subject]);
@@ -52,8 +53,8 @@ export function TeacherScopeFields({ form, spaces }: { form: FormInstance; space
     if (historical.length) result.push({ label: '历史范围', options: historical });
     return result;
   };
-  const grades = [...new Set(spaces.filter(item => item.status !== '停用').map(item => item.grade))].map(value => ({ value, label: value }));
-  const activeSubjects = (grade?: string) => [...new Set(spaces.filter(item => item.status !== '停用' && (!grade || item.grade === grade) && subjectsForGrade(grade, catalog).some(subject => subjectsMatch(subject, item.subject))).map(item => item.subject))];
+  const grades = [...new Set(spaces.filter(item => item.status !== '停用' && item.subjectActive !== false).map(item => item.grade))].map(value => ({ value, label: value }));
+  const activeSubjects = (grade?: string) => [...new Set(spaces.filter(item => item.status !== '停用' && item.subjectActive !== false && (!grade || item.grade === grade) && subjectsForGrade(grade, catalog).some(subject => subjectsMatch(subject, item.subject))).map(item => item.subject))];
   const scopeRows = (path: string | string[], label: string, allGrades: boolean) => <Form.List name={path}>
     {(fields, { add, remove }) => <Space direction="vertical" style={{ width: '100%' }}>
       {fields.map(({ key, name, ...rest }) => <Form.Item key={key} noStyle shouldUpdate>

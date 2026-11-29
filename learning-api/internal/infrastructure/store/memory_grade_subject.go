@@ -380,7 +380,12 @@ func (s *MemoryStore) availableGradeSubjectLevels(grade, subject string) []strin
 }
 
 func (s *MemoryStore) learningSpaceSelectable(space learningSpace) bool {
-	return space.Status == learning.StatusEnabled && containsString(s.availableGradeSubjectLevels(space.Grade, space.Subject), learningLevelOrDefault(space.Level))
+	_, reason := s.subjectAvailability(space.Subject)
+	return reason == "" && spaceAllowsNewCourse(space, s.availableGradeSubjectLevels(space.Grade, space.Subject))
+}
+
+func spaceAllowsNewCourse(space learningSpace, levels []string) bool {
+	return space.Status == learning.StatusEnabled && containsString(levels, learningLevelOrDefault(space.Level))
 }
 
 func (s *MemoryStore) configuredLearningSpaces(academicYear string) []learningSpace {

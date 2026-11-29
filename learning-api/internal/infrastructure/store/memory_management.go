@@ -274,24 +274,32 @@ func filterPackageContentTypes(items []packageContentType, packageID string) []p
 func (s *MemoryStore) learningSpacesUnlocked() []learning.LearningSpace {
 	out := make([]learning.LearningSpace, 0, len(s.learningSpaces))
 	levelsByScope := map[string][]string{}
+	activeBySubject := map[string]bool{}
 	for _, space := range s.learningSpaces {
+		active, known := activeBySubject[space.Subject]
+		if !known {
+			_, reason := s.subjectAvailability(space.Subject)
+			active = reason == ""
+			activeBySubject[space.Subject] = active
+		}
 		key := space.Grade + "|" + space.Subject
 		levels, exists := levelsByScope[key]
-		if !exists {
+		if active && !exists {
 			levels = s.availableGradeSubjectLevels(space.Grade, space.Subject)
 			levelsByScope[key] = levels
 		}
 		out = append(out, learning.LearningSpace{
-			ID:           space.ID,
-			AcademicYear: space.AcademicYear,
-			Grade:        space.Grade,
-			Subject:      space.Subject,
-			Semester:     space.Semester,
-			Phase:        space.Phase,
-			Level:        space.Level,
-			Name:         space.Name,
-			Status:       space.Status,
-			Selectable:   space.Status == learning.StatusEnabled && containsString(levels, learningLevelOrDefault(space.Level)),
+			ID:            space.ID,
+			AcademicYear:  space.AcademicYear,
+			Grade:         space.Grade,
+			Subject:       space.Subject,
+			Semester:      space.Semester,
+			Phase:         space.Phase,
+			Level:         space.Level,
+			Name:          space.Name,
+			Status:        space.Status,
+			Selectable:    active && spaceAllowsNewCourse(space, levels),
+			SubjectActive: active,
 		})
 	}
 	return out

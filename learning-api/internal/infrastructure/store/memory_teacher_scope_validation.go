@@ -9,15 +9,8 @@ import (
 // from the active catalog; editing a name must not silently revoke old access.
 func (s *MemoryStore) validateTeacherRangeChanges(req learning.TeacherUpsertRequest, previous learning.User) error {
 	active := func(space learningSpace) bool {
-		if space.Status != learning.StatusEnabled {
-			return false
-		}
-		for _, subject := range s.subjects {
-			if subjectsMatch(subject.Name, space.Subject) {
-				return subject.Status == "启用"
-			}
-		}
-		return false
+		_, reason := s.subjectAvailability(space.Subject)
+		return space.Status == learning.StatusEnabled && reason == ""
 	}
 	checkIDs := func(ids, old []string) error {
 		for _, id := range ids {

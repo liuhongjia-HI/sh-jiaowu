@@ -299,6 +299,7 @@ export function SubjectMetadataCard() {
       queryClient.invalidateQueries({ queryKey: ['learning-spaces-for-packages'] });
       queryClient.invalidateQueries({ queryKey: ['learning-spaces-for-content'] });
       queryClient.invalidateQueries({ queryKey: ['learning-spaces-for-questions'] });
+      queryClient.invalidateQueries({ queryKey: ['teaching-plans'] });
       queryClient.invalidateQueries({ queryKey: ['logs'] });
     },
     onError: (error: Error) => message.error(error.message || '保存学科配置失败，请检查输入。')
@@ -315,6 +316,7 @@ export function SubjectMetadataCard() {
       queryClient.invalidateQueries({ queryKey: ['learning-spaces-for-packages'] });
       queryClient.invalidateQueries({ queryKey: ['learning-spaces-for-content'] });
       queryClient.invalidateQueries({ queryKey: ['learning-spaces-for-questions'] });
+      queryClient.invalidateQueries({ queryKey: ['teaching-plans'] });
       queryClient.invalidateQueries({ queryKey: ['logs'] });
     },
     onError: (error: Error) => message.error(error.message || '删除学科失败，请稍后重试。')

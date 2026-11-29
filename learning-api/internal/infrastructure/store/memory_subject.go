@@ -12,6 +12,19 @@ import (
 
 var subjectColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
+func (s *MemoryStore) subjectAvailability(name string) (learning.SubjectMetadata, string) {
+	for _, subject := range s.subjects {
+		if subject.ID == "" || !subjectsMatch(subject.Name, name) {
+			continue
+		}
+		if subject.Status != string(learning.StatusEnabled) {
+			return subject, "学科已停用：" + subject.Name
+		}
+		return subject, ""
+	}
+	return learning.SubjectMetadata{}, "学科不存在：" + name
+}
+
 func (s *MemoryStore) subjectsUnlocked() []learning.SubjectMetadata {
 	out := append([]learning.SubjectMetadata(nil), s.subjects...)
 	sort.SliceStable(out, func(i, j int) bool {

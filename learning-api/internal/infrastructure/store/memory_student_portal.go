@@ -99,6 +99,9 @@ func (s *MemoryStore) studentRecommendationsUnlocked(principal learning.Principa
 		if space.Grade != student.Grade || space.Status != learning.StatusEnabled || !stage.isCurrent(spaceStage(space)) {
 			continue
 		}
+		if _, reason := s.subjectAvailability(space.Subject); reason != "" {
+			continue
+		}
 		spaces[space.Subject] = appendUnique(spaces[space.Subject], space.ID)
 		for _, code := range []string{"course", "handout", "question"} {
 			if s.studentHasActiveContentGrantForLearningSpace(student.ID, space.ID, code) {

@@ -336,6 +336,9 @@ func TestCampusAdminManagesSubjectMetadataThroughAPI(t *testing.T) {
 	app.store.AppendSubjectMetadata(learning.SubjectMetadata{
 		ID: "politics", Name: "政治", ShortLabel: "Pol", Color: "#888888", SortOrder: 0, Status: "启用",
 	})
+	app.doJSON(t, http.MethodPut, "/api/subjects/politics", token, learning.SubjectMetadataUpdateRequest{
+		ShortLabel: "Pol", Color: "#888888", Status: "启用",
+	}, http.StatusOK, nil)
 	var deleted map[string]string
 	app.doJSON(t, http.MethodDelete, "/api/subjects/politics", token, nil, http.StatusOK, &deleted)
 	if deleted["id"] != "politics" {
@@ -347,6 +350,23 @@ func TestCampusAdminManagesSubjectMetadataThroughAPI(t *testing.T) {
 			t.Fatalf("deleted leftover subject should not remain: %#v", item)
 		}
 	}
+	var spaces []learning.LearningSpace
+	app.doJSON(t, http.MethodGet, "/api/learning-spaces", token, nil, http.StatusOK, &spaces)
+	scopes := map[string]bool{}
+	for _, space := range spaces {
+		if space.Grade == "五年级" && space.Subject == "政治" {
+			if space.Selectable || space.SubjectActive || space.Status != learning.StatusEnabled {
+				t.Fatalf("unexpected state for historical space: %#v", space)
+			}
+			scopes[space.Semester+"/"+space.Phase] = true
+		}
+	}
+	if len(scopes) != 4 {
+		t.Fatalf("expected four retained legacy scopes, got %v", scopes)
+	}
+	app.doJSON(t, http.MethodPost, "/api/course-families", token, learning.CourseFamilyCreateRequest{
+		Name: "无效学科课程系列", LearningSpaceIDs: []string{"space-g05-politics-s1-q1"}, Curriculum: apiTestCurriculum("inactive-subject"),
+	}, http.StatusBadRequest, nil)
 }
 
 func doMultipart(t *testing.T, app *testApp, method, path, token string, fields map[string]string, fileField string, fileName string, fileBody []byte, wantStatus int, out any) apiResponse {

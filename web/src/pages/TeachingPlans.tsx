@@ -9,7 +9,7 @@ import { teachingPlanEntryQuery } from '../utils/teachingPlanEntry';
 import { ResourceFilterTags } from '../components/ResourceFilterTags';
 import type { Course } from '../types/starline';
 
-type Scope = { grade: string; subject: string };
+type Scope = { grade: string; subject: string; subjectActive?: boolean };
 type Plan = { id: string; title: string; grade: string; subject: string; courseId?: string; lessonId?: string; chapter?: string; semester?: string; phase?: string; fileName: string; fileSize: number; fileType: string; previewStatus: string; previewError?: string; previewUrl: string; downloadUrl?: string; uploaderName: string; createdAt: string; readVersion?: string };
 type PlanCourse = Pick<Course, 'id' | 'name' | 'grade' | 'subject' | 'familyId'> & { familyName?: string; semester?: string; phase?: string; level?: string };
 type PlanList = { courses?: PlanCourse[]; plans: Plan[]; uploadScopes: Scope[]; canUpload: boolean; directories?: Course[]; unreadPlanIds?: string[] };
@@ -32,8 +32,10 @@ export default function TeachingPlans() {
   const query = useQuery({ queryKey: ['teaching-plans'], queryFn: () => getData<PlanList>('/teaching-plans'), refetchOnWindowFocus: true,
     refetchInterval: current => current.state.data?.plans.some(plan => ['待转换', '转换中'].includes(plan.previewStatus)) ? 3000 : false });
   const data = query.data;
+  const allUploadScopes = data?.uploadScopes || [];
+  const canCompleteNotices = allUploadScopes.length > 0;
   const batchID = useRef('');
-  const pendingBatches = useQuery({ queryKey: ['teaching-plan-notice-batches'], enabled: data?.canUpload === true,
+  const pendingBatches = useQuery({ queryKey: ['teaching-plan-notice-batches'], enabled: canCompleteNotices,
     queryFn: () => getData<PendingNoticeBatch[]>('/teaching-plans/notification-batches') });
   const [completingNotices, setCompletingNotices] = useState(false);
   const [noticeError, setNoticeError] = useState('');
@@ -98,7 +100,7 @@ export default function TeachingPlans() {
     setEntryUnavailable(!plan);
   }, [entryID, query.isSuccess, data, noticeID, notice.isSuccess]);
 
-  const uploadScopes = data?.uploadScopes || [];
+  const uploadScopes = allUploadScopes.filter(scope => scope.subjectActive !== false);
   const effectiveUploadScope = uploadScope || (uploadScopes.length === 1 ? scopeKey(uploadScopes[0]) : undefined);
   const matchingDirectories = (scope?: Scope) => (data?.directories || []).filter(course => scope && course.grade === scope.grade && subjectsMatch(course.subject, scope.subject));
   const directories = Array.from(new Map(matchingDirectories(uploadScopes.find(scope => scopeKey(scope) === effectiveUploadScope)).map(course => [course.familyId || course.id, course])).values());
@@ -106,7 +108,7 @@ export default function TeachingPlans() {
   const lessons = curriculumLessonOptions(directories.find(course => course.id === effectiveDirectoryId)?.curriculum);
   const effectiveLessonId = lessonId;
   const selectedLessonFor = (item: PendingFile) => item.lessonId === undefined ? effectiveLessonId : item.lessonId || undefined;
-  const canRetry = !!active && uploadScopes.some(scope => scope.grade === active.grade && scope.subject === active.subject);
+  const canRetry = !!active && allUploadScopes.some(scope => scope.grade === active.grade && subjectsMatch(scope.subject, active.subject));
   const planCourses: PlanCourse[] = data?.courses || data?.directories || [];
   const courseById = new Map(planCourses.map(course => [course.id, course]));
   const groupKey = (plan: Plan) => plan.courseId ? courseById.get(plan.courseId)?.familyId || plan.courseId : 'unassigned';
@@ -241,8 +243,8 @@ export default function TeachingPlans() {
   };
 
   return <div className="page-stack teaching-plans-page">
-    <div className="page-heading"><div><Typography.Title level={3}>教案</Typography.Title><Typography.Text type="secondary">按年级和学科查找内部教案。管理员与对应年级学科教师可见。</Typography.Text></div><Space wrap><Button icon={<ReloadOutlined />} loading={query.isFetching} onClick={() => query.refetch()}>刷新</Button>{data?.canUpload && <Button type="primary" icon={<PlusOutlined />} disabled={Boolean(selectedGroup && selectedGroup.id !== 'unassigned' && !selectedGroup.courseId)} onClick={() => openUpload(selectedGroup?.courseId)}>上传教案</Button>}</Space></div>
-    {data?.canUpload && (noticeError || (pendingBatches.data?.length ?? 0) > 0 || pendingBatches.error) && <Alert type="warning" showIcon message={noticeError || (pendingBatches.error ? '待汇总提醒加载失败' : `有 ${pendingBatches.data?.length} 批教案待汇总提醒`)} action={<Button loading={completingNotices || pendingBatches.isFetching} disabled={uploading} onClick={() => pendingBatches.error ? pendingBatches.refetch() : completeNotices((pendingBatches.data ?? []).map(row => row.batchId))}>{pendingBatches.error ? '重试' : '汇总提醒'}</Button>} />}
+    <div className="page-heading"><div><Typography.Title level={3}>教案</Typography.Title><Typography.Text type="secondary">按年级和学科查找内部教案。管理员与对应年级学科教师可见。</Typography.Text></div><Space wrap><Button icon={<ReloadOutlined />} loading={query.isFetching} onClick={() => query.refetch()}>刷新</Button>{data?.canUpload && <Button type="primary" icon={<PlusOutlined />} disabled={Boolean(selectedGroup && selectedGroup.id !== 'unassigned' && (!selectedGroup.courseId || !uploadScopes.some(scope => scope.grade === selectedGroup.grade && subjectsMatch(scope.subject, selectedGroup.subject))))} onClick={() => openUpload(selectedGroup?.courseId)}>上传教案</Button>}</Space></div>
+    {canCompleteNotices && (noticeError || (pendingBatches.data?.length ?? 0) > 0 || pendingBatches.error) && <Alert type="warning" showIcon message={noticeError || (pendingBatches.error ? '待汇总提醒加载失败' : `有 ${pendingBatches.data?.length} 批教案待汇总提醒`)} action={<Button loading={completingNotices || pendingBatches.isFetching} disabled={uploading} onClick={() => pendingBatches.error ? pendingBatches.refetch() : completeNotices((pendingBatches.data ?? []).map(row => row.batchId))}>{pendingBatches.error ? '重试' : '汇总提醒'}</Button>} />}
     {noticeID && <Card title="本次教案更新" extra={<Button onClick={() => { const next = new URLSearchParams(searchParams); next.delete('notice'); next.delete('plan'); setSearchParams(next, { replace: true }); }}>全部教案</Button>}>
       {notice.isLoading ? <Spin /> : notice.error ? <Alert type="error" message={notice.error instanceof Error ? notice.error.message : '更新记录加载失败'} action={<Button onClick={() => notice.refetch()}>重试</Button>} /> : <>
         <Typography.Paragraph>当前可查看 {notice.data?.plans.length ?? 0} 份教案{notice.data && notice.data.originalCount > notice.data.plans.length ? '，部分教案已失效或不再有权查看' : ''}</Typography.Paragraph>
@@ -267,7 +269,7 @@ export default function TeachingPlans() {
       <Table<Plan> rowKey="id" dataSource={visible} pagination={pagination} scroll={{ x: 960 }} locale={{ emptyText: <Empty description={keyword || gradeFilter || subjectFilter ? '当前条件下没有教案，请调整筛选条件' : '当前范围暂无教案'} /> }} columns={[
         { title: '教案', key: 'title', render: (_, plan) => <div><Button type="link" style={{ padding: 0, height: 'auto', whiteSpace: 'normal', textAlign: 'left' }} onClick={() => openPreview(plan)}>{plan.title}</Button>{data?.unreadPlanIds?.includes(plan.id) && <Tag color="blue">未读</Tag>}<div><Typography.Text type="secondary">{plan.fileName}</Typography.Text></div></div> },
         { title: '年级 · 学科', key: 'scope', render: (_, plan) => <Tag>{plan.grade} · {displaySubject(plan.subject)}</Tag> },
-        { title: '章节', key: 'chapter', render: (_, plan) => <div>{plan.chapter || <Typography.Text type="secondary">{plan.courseId ? '课程通用' : '未关联课程'}</Typography.Text>}{plan.semester && <div><Typography.Text type="secondary">{plan.semester.toUpperCase()} {plan.phase?.toUpperCase()}</Typography.Text></div>}{uploadScopes.some(scope => scope.grade === plan.grade && subjectsMatch(scope.subject, plan.subject)) && <Button type="link" style={{ padding: 0, display: "block" }} onClick={() => { setChapterPlan(plan); setChapterCourseId(plan.courseId); setChapterLessonId(plan.lessonId); }}>关联章节</Button>}</div> },
+        { title: '章节', key: 'chapter', render: (_, plan) => <div>{plan.chapter || <Typography.Text type="secondary">{plan.courseId ? '课程通用' : '未关联课程'}</Typography.Text>}{plan.semester && <div><Typography.Text type="secondary">{plan.semester.toUpperCase()} {plan.phase?.toUpperCase()}</Typography.Text></div>}{allUploadScopes.some(scope => scope.grade === plan.grade && subjectsMatch(scope.subject, plan.subject)) && <Button type="link" style={{ padding: 0, display: "block" }} onClick={() => { setChapterPlan(plan); setChapterCourseId(plan.courseId); setChapterLessonId(plan.lessonId); }}>关联章节</Button>}</div> },
         { title: '上传人', dataIndex: 'uploaderName' },
         { title: '上传时间', dataIndex: 'createdAt' },
         { title: '预览', dataIndex: 'previewStatus', render: (status: string) => <Tag color={status === '可预览' ? 'green' : status === '转换失败' ? 'red' : 'blue'}>{status || '待转换'}</Tag> },
