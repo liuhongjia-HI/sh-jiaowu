@@ -203,8 +203,8 @@ func (s *MemoryStore) bootstrapPersistAllTx(tx *sql.Tx) error {
 	}
 	for _, course := range s.courses {
 		if _, err := tx.Exec(
-			`INSERT INTO courses (id, family_id, learning_space_id, name, subject, grade, status, chapter_count, chapters_json, directory_sync_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			course.ID, course.FamilyID, course.LearningSpaceID, course.Name, course.Subject, course.Grade, course.Status, course.ChapterCount, mustJSON(course.Chapters), mustJSON(course.DirectorySyncMap),
+			`INSERT INTO courses (id, family_id, learning_space_id, name, subject, grade, status, chapter_count, chapters_json, directory_sync_json, custom_material_order_lessons_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			course.ID, course.FamilyID, course.LearningSpaceID, course.Name, course.Subject, course.Grade, course.Status, course.ChapterCount, mustJSON(course.Chapters), mustJSON(course.DirectorySyncMap), mustJSON(course.CustomMaterialOrderLessons),
 		); err != nil {
 			return err
 		}

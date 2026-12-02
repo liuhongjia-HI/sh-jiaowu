@@ -506,6 +506,7 @@ func (s *MemoryStore) ensurePersistenceSchema() error {
 		// 见 backfillScheduleAuditStatus——升级前排的课本来就是生效状态，
 		// 不能因为加了审核字段就在学生端集体消失。
 		{"courses", "directory_sync_json", "LONGTEXT NULL"},
+		{"courses", "custom_material_order_lessons_json", "TEXT NULL"},
 		{"teaching_plans", "course_id", "VARCHAR(64) NOT NULL DEFAULT ''"},
 		{"teaching_plans", "lesson_id", "VARCHAR(64) NOT NULL DEFAULT ''"},
 		{"teaching_plans", "chapter_name", "VARCHAR(512) NOT NULL DEFAULT ''"},

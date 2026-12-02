@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -538,23 +539,20 @@ func (s *MemoryStore) reorderMaterialsUnlocked(operator string, principal learni
 		})
 	}
 	req.CourseID = strings.TrimSpace(req.CourseID)
+	req.LessonID = strings.TrimSpace(req.LessonID)
 	if req.CourseID == "" || len(req.MaterialIDs) == 0 {
 		return errors.New("请选择需要排序的课程资料")
 	}
 	if !canUploadHandout(principal) {
 		return errors.New("当前账号没有维护学习资料权限，请联系管理员开通")
 	}
-	var course learning.Course
-	foundCourse := false
-	for _, item := range s.courses {
-		if item.ID == req.CourseID {
-			course = item
-			foundCourse = true
-			break
-		}
-	}
-	if !foundCourse || !canSeeCourse(principal, course) {
+	courseIndex := findCourseIndex(s.courses, req.CourseID)
+	if courseIndex < 0 || !canSeeCourse(principal, s.courses[courseIndex]) {
 		return errors.New("不能维护未负责的课程资料")
+	}
+	course := s.courses[courseIndex]
+	if req.LessonID != "" {
+		return s.reorderLessonMaterials(operator, principal, courseIndex, req)
 	}
 	indices := make(map[string]int)
 	for index, item := range s.materials {
@@ -575,6 +573,54 @@ func (s *MemoryStore) reorderMaterialsUnlocked(operator string, principal learni
 	}
 	for order, id := range req.MaterialIDs {
 		s.materials[indices[id]].SortOrder = order + 1
+	}
+	s.prependLog(operator, "调整学习资料顺序", course.Name)
+	return nil
+}
+
+func (s *MemoryStore) reorderLessonMaterials(operator string, principal learning.Principal, courseIndex int, req learning.MaterialReorderRequest) error {
+	course := &s.courses[courseIndex]
+	if !s.canReadTeacherCourse(principal, *course) {
+		return errors.New("不能维护未负责的课程资料")
+	}
+
+	var courseMaterials []learning.Material
+	indices := make(map[string]int)
+	visibleLessonIDs := make(map[string]bool)
+	for index, material := range s.materials {
+		if material.CourseID != course.ID {
+			continue
+		}
+		courseMaterials = append(courseMaterials, material)
+		indices[material.ID] = index
+		if material.LessonID == req.LessonID && material.LearningSpaceID == course.LearningSpaceID && teacherCanViewMaterial(principal, material) {
+			visibleLessonIDs[material.ID] = true
+		}
+	}
+	if len(req.MaterialIDs) != len(visibleLessonIDs) {
+		return errors.New("资料列表已变更，请刷新后重新排序")
+	}
+	seen := make(map[string]bool, len(req.MaterialIDs))
+	for _, id := range req.MaterialIDs {
+		if !visibleLessonIDs[id] || seen[id] {
+			return errors.New("资料列表已变更，请刷新后重新排序")
+		}
+		seen[id] = true
+	}
+
+	// Replace the visible lesson's slots in the current course order. Sibling
+	// lessons and drafts outside the teacher's view keep their positions.
+	next := 0
+	for order, material := range orderMaterialsByCourse(courseMaterials) {
+		id := material.ID
+		if visibleLessonIDs[id] {
+			id = req.MaterialIDs[next]
+			next++
+		}
+		s.materials[indices[id]].SortOrder = order + 1
+	}
+	if !slices.Contains(course.CustomMaterialOrderLessons, req.LessonID) {
+		course.CustomMaterialOrderLessons = append(slices.Clone(course.CustomMaterialOrderLessons), req.LessonID)
 	}
 	s.prependLog(operator, "调整学习资料顺序", course.Name)
 	return nil

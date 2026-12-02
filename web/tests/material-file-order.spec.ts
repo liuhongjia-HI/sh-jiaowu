@@ -11,7 +11,7 @@ const initial = [
 
 async function setup(page: Page, fail = false, readonly = false, fixture = initial, syncLessonId = '') {
   let materials = fixture.map(item => ({ ...item, fileId: item.id }));
-  const writes: { courseId: string; materialIds: string[] }[] = [];
+  const writes: { courseId: string; lessonId?: string; materialIds: string[] }[] = [];
   const syncRequests: { materialIds: string[] }[] = [];
   const target = { ...course, id: 'c2', name: '平行班课程', learningSpaceId: 'e2' };
   const user = { userId: 'user-super', name: '管理员', roles: [readonly ? 'teacher' : 'super_admin'], canUploadHandout: !readonly };
@@ -25,7 +25,10 @@ async function setup(page: Page, fail = false, readonly = false, fixture = initi
     if (path === '/materials/reorder') {
       const body = req.postDataJSON(); writes.push(body);
       if (fail) return route.fulfill({ status: 400, json: { code: 400, message: '排序保存失败，请刷新后重试。' } });
-      materials = materials.map(item => ({ ...item, sortOrder: body.materialIds.indexOf(item.id) + 1 }));
+      if (body.lessonId) {
+        const positions = materials.filter(item => item.courseId === body.courseId && item.lessonId === body.lessonId).map(item => item.sortOrder).sort((a, b) => a - b);
+        materials = materials.map(item => item.courseId === body.courseId && item.lessonId === body.lessonId ? { ...item, sortOrder: positions[body.materialIds.indexOf(item.id)], customOrder: true } : item);
+      } else materials = materials.map(item => ({ ...item, sortOrder: body.materialIds.indexOf(item.id) + 1 }));
       data = { reordered: true };
     }
     if (path === '/materials/sync-preview') {
@@ -55,7 +58,7 @@ test('file timestamps and cross-tag order survive reload; pack drag still works'
   for (const item of initial) await expect(page.locator('.lesson-pack-file').filter({ hasText: item.fileName })).toContainText(`上传时间：${item.createdAt || '—'}`);
   await page.getByRole('button', { name: '调整文件顺序：空白讲义.pdf', exact: true }).dragTo(page.locator('.lesson-pack-file').filter({ hasText: '阅读讲义.pdf' }));
   await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0]).toEqual({ courseId: 'c1', materialIds: ['m3', 'm1', 'm2', 'm4'] });
+  expect(writes[0]).toEqual({ courseId: 'c1', lessonId: 'l1', materialIds: ['m3', 'm1', 'm2'] });
   await page.reload();
   await page.getByRole('button', { name: '全部展开', exact: true }).click();
   await expect(page.locator('.lesson-pack-file-name')).toHaveText(['空白讲义.pdf', '阅读讲义.pdf', '课后练习.pdf', '第二课讲义.pdf']);
@@ -78,7 +81,7 @@ test('cross-lesson drop is rejected; filtered sorting preserves hidden files', a
   await expect(page.locator('.lesson-pack-file-name')).toHaveCount(3);
   await drag(page, '空白讲义.pdf', '阅读讲义.pdf');
   await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0].materialIds).toEqual(['m3', 'm1', 'm2', 'm4']);
+  expect(writes[0].materialIds).toEqual(['m3', 'm2', 'm1']);
 });
 
 test('failed saves preserve display order; keyboard can move files', async ({ page }) => {
@@ -86,7 +89,7 @@ test('failed saves preserve display order; keyboard can move files', async ({ pa
   await page.getByText('已保存顺序', { exact: true }).click();
   await page.getByRole('button', { name: '调整文件顺序：阅读讲义.pdf', exact: true }).press('ArrowDown');
   await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0].materialIds).toEqual(['m2', 'm1', 'm3', 'm4']);
+  expect(writes[0].materialIds).toEqual(['m2', 'm1', 'm3']);
   await expect(page.getByText('排序保存失败，请刷新后重试。')).toBeVisible();
   await expect(page.locator('.lesson-pack-file-name')).toHaveText(initial.map(item => item.fileName));
 });
@@ -94,7 +97,7 @@ test('failed saves preserve display order; keyboard can move files', async ({ pa
 test('view-only teachers see timestamps without reorder controls', async ({ page }) => {
   await setup(page, false, true);
   await expect(page.getByRole('button', { name: /调整文件顺序：/ })).toHaveCount(0);
-  await expect(page.locator('.lesson-pack-file-uploaded').first()).toHaveText('上传时间：2026-11-01 09:12:30');
+  await expect(page.locator('.lesson-pack-file').filter({ hasText: '阅读讲义.pdf' }).locator('.lesson-pack-file-uploaded')).toHaveText('上传时间：2026-11-01 09:12:30');
 });
 
 const numbered = [
@@ -125,6 +128,7 @@ test('only recognized filename positions are used as lesson numbers', () => {
 
 test('automatic numbering keeps unnumbered slots and stable ties without saving', async ({ page }) => {
   const { writes, append } = await setup(page, false, false, numbered.slice(0, -1));
+  await page.getByText('按编号', { exact: true }).click();
   const files = page.locator('.lesson-pack-file-name');
   const names = (indices: number[]) => indices.map(index => numbered[index].fileName);
   await expect(files).toHaveText(names([2, 1, 0, 4, 3]));
@@ -156,6 +160,37 @@ test('cross-class sync reads saved order while the admin list is automatically s
   expect(syncRequests[1]).toMatchObject({ materialIds: numbered.map(item => item.id), snapshot: 'test-preview' });
   await expect(dialog).toBeHidden();
   await page.getByRole('button', { name: '全部展开', exact: true }).click();
+  await page.getByText('按编号', { exact: true }).click();
   await expect(page.locator('.lesson-pack-file-name')).toHaveText([2, 1, 5, 0, 4, 3].map(index => numbered[index].fileName));
   expect(writes).toHaveLength(0);
+});
+
+test('natural filename order supports custom order and preview across reload', async ({ page }) => {
+  const fixture = ['W13 Review.pdf', 'W9-10 Review.pdf', 'W2 Review.pdf'].map((fileName, index) => ({ ...initial[0], id: `w${index}`, fileName, title: fileName, sortOrder: index + 1 }));
+  const { writes } = await setup(page, false, false, fixture);
+  const files = page.locator('.lesson-pack-file-name');
+  await expect(files).toHaveText(['W2 Review.pdf', 'W9-10 Review.pdf', 'W13 Review.pdf']);
+  await page.getByRole('button', { name: '调整文件顺序：W13 Review.pdf', exact: true }).dragTo(page.locator('.lesson-pack-file').filter({ hasText: 'W2 Review.pdf' }));
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toEqual({ courseId: 'c1', lessonId: 'l1', materialIds: ['w0', 'w2', 'w1'] });
+  await expect(page.getByText('自定义顺序', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: '全部展开', exact: true }).click();
+  await expect(files).toHaveText(['W13 Review.pdf', 'W2 Review.pdf', 'W9-10 Review.pdf']);
+  await page.screenshot({ path: '/tmp/starline-material-custom-order.png', fullPage: true });
+  await page.getByRole('button', { name: '查看文件名顺序' }).click();
+  await expect(files).toHaveText(['W2 Review.pdf', 'W9-10 Review.pdf', 'W13 Review.pdf']);
+  expect(writes).toHaveLength(1);
+});
+
+test('filename keyboard move preserves hidden slots and saves preview order', async ({ page }) => {
+  const fixture = ['W13 Review.pdf', 'W5 Hidden.pdf', 'W9 Review.pdf', 'W2 Review.pdf'].map((fileName, index) => ({ ...initial[0], id: `f${index}`, fileName, title: fileName, sortOrder: index + 1 }));
+  const { writes } = await setup(page, false, false, fixture);
+  await page.getByPlaceholder('搜索课节或文件名', { exact: true }).fill('Review');
+  await expect(page.locator('.lesson-pack-file-name')).toHaveText(['W2 Review.pdf', 'W9 Review.pdf', 'W13 Review.pdf']);
+  await page.getByRole('button', { name: '调整文件顺序：W13 Review.pdf' }).press('ArrowUp');
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toEqual({ courseId: 'c1', lessonId: 'l1', materialIds: ['f3', 'f1', 'f0', 'f2'] });
+  await page.getByPlaceholder('搜索课节或文件名', { exact: true }).fill('');
+  await expect(page.locator('.lesson-pack-file-name')).toHaveText(['W2 Review.pdf', 'W5 Hidden.pdf', 'W13 Review.pdf', 'W9 Review.pdf']);
 });

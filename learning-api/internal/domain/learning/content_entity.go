@@ -24,6 +24,8 @@ type CurriculumPath struct {
 }
 
 type Course struct {
+	CustomMaterialOrderLessons []string `json:"-"`
+
 	DirectorySyncMap map[string]string `json:"-"`
 	ID               string            `json:"id"`
 	FamilyID         string            `json:"familyId,omitempty"`
@@ -134,6 +136,7 @@ type Material struct {
 	UpdatedAt        string         `json:"updatedAt,omitempty"`
 	CreatedAt        string         `json:"createdAt,omitempty"`
 	SortOrder        int            `json:"sortOrder"`
+	CustomOrder      bool           `json:"customOrder,omitempty"`
 	Status           Status         `json:"status"`
 }
 
@@ -213,6 +216,7 @@ type MaterialUpdateRequest struct {
 
 type MaterialReorderRequest struct {
 	CourseID    string   `json:"courseId"`
+	LessonID    string   `json:"lessonId,omitempty"`
 	MaterialIDs []string `json:"materialIds"`
 }
 

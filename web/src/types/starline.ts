@@ -608,6 +608,7 @@ export type Material = {
   securityNotice?: string;
   createdAt?: string;
   sortOrder: number;
+  customOrder?: boolean;
   status: string;
 };
 
@@ -655,6 +656,7 @@ export type MaterialUpdateRequest = {
 
 export type MaterialReorderRequest = {
   courseId: string;
+  lessonId?: string;
   materialIds: string[];
 };
 

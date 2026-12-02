@@ -48,3 +48,9 @@ export function orderMaterialsByLessonNumber<T extends NumberedFile>(items: T[])
   }
   return result;
 }
+
+const filenameCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+
+export function orderMaterialsByFilename<T extends { fileName?: string; title?: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => filenameCollator.compare(a.fileName || a.title || '', b.fileName || b.title || ''));
+}

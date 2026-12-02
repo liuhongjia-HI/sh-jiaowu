@@ -522,7 +522,7 @@ func (s *MemoryStore) loadPackageContentTypes() ([]packageContentType, error) {
 }
 
 func (s *MemoryStore) loadCoursesFromDB() error {
-	rows, err := s.db.Query(`SELECT id, family_id, learning_space_id, name, subject, grade, status, chapter_count, chapters_json, directory_sync_json FROM courses ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id, family_id, learning_space_id, name, subject, grade, status, chapter_count, chapters_json, directory_sync_json, custom_material_order_lessons_json FROM courses ORDER BY id`)
 	if err != nil {
 		return err
 	}
@@ -530,11 +530,12 @@ func (s *MemoryStore) loadCoursesFromDB() error {
 	out := []learning.Course{}
 	for rows.Next() {
 		var item learning.Course
-		var chaptersJSON, directorySyncJSON sql.NullString
-		if err := rows.Scan(&item.ID, &item.FamilyID, &item.LearningSpaceID, &item.Name, &item.Subject, &item.Grade, &item.Status, &item.ChapterCount, &chaptersJSON, &directorySyncJSON); err != nil {
+		var chaptersJSON, directorySyncJSON, customOrderJSON sql.NullString
+		if err := rows.Scan(&item.ID, &item.FamilyID, &item.LearningSpaceID, &item.Name, &item.Subject, &item.Grade, &item.Status, &item.ChapterCount, &chaptersJSON, &directorySyncJSON, &customOrderJSON); err != nil {
 			return err
 		}
 		item.Chapters = parseStringSliceJSON(chaptersJSON.String)
+		item.CustomMaterialOrderLessons = parseStringSliceJSON(customOrderJSON.String)
 		if directorySyncJSON.Valid && directorySyncJSON.String != "" {
 			if err := json.Unmarshal([]byte(directorySyncJSON.String), &item.DirectorySyncMap); err != nil {
 				return err

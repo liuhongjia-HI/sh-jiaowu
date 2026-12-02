@@ -327,9 +327,10 @@ func TestMaterialReorderEndpointChangesStudentCourseDisplayOrder(t *testing.T) {
 		t.Fatalf("teacher principal: %v", err)
 	}
 	courseID := "course-g05-english-s1-q1"
+	lessonID := courseID + "-lesson-1"
 	for _, title := range []string{"排序测试资料一", "排序测试资料二"} {
 		if _, err := app.store.CreateMaterial("英语老师", teacher, learning.MaterialUploadRequest{
-			Title: title, CourseID: courseID, LessonID: courseID + "-lesson-1",
+			Title: title, CourseID: courseID, LessonID: lessonID,
 			File: learning.FileAsset{ID: "file-" + title, FileName: title + ".pdf", FileType: "PDF"},
 		}); err != nil {
 			t.Fatalf("create %s: %v", title, err)
@@ -339,7 +340,7 @@ func TestMaterialReorderEndpointChangesStudentCourseDisplayOrder(t *testing.T) {
 	materials := app.store.Materials(teacher, learning.MaterialQuery{})
 	orderedIDs := make([]string, 0)
 	for _, material := range materials {
-		if material.CourseID == courseID {
+		if material.CourseID == courseID && material.LessonID == lessonID {
 			orderedIDs = append(orderedIDs, material.ID)
 		}
 	}
@@ -348,7 +349,7 @@ func TestMaterialReorderEndpointChangesStudentCourseDisplayOrder(t *testing.T) {
 	}
 	orderedIDs[0], orderedIDs[1] = orderedIDs[1], orderedIDs[0]
 
-	app.doJSON(t, http.MethodPost, "/api/materials/reorder", app.loginAdmin(t, "13800000004"), learning.MaterialReorderRequest{CourseID: courseID, MaterialIDs: orderedIDs}, http.StatusOK, nil)
+	app.doJSON(t, http.MethodPost, "/api/materials/reorder", app.loginAdmin(t, "13800000004"), learning.MaterialReorderRequest{CourseID: courseID, LessonID: lessonID, MaterialIDs: orderedIDs}, http.StatusOK, nil)
 
 	student, err := app.store.PrincipalByUserID("user-student-001")
 	if err != nil {

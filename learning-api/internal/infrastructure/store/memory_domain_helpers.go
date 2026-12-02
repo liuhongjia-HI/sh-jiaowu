@@ -854,6 +854,7 @@ func (s *MemoryStore) courseFromRequest(principal learning.Principal, id string,
 	}
 	if existing, ok := s.findCourse(id); ok {
 		course.DirectorySyncMap = cloneMap(existing.DirectorySyncMap)
+		course.CustomMaterialOrderLessons = existing.CustomMaterialOrderLessons
 	}
 	return course, nil
 }

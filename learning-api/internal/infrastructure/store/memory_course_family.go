@@ -137,6 +137,13 @@ func (s *MemoryStore) importCourseFamilyUnlocked(operator string, principal lear
 	for index, course := range courses {
 		s.remapDirectorySyncLinks(course.ID, idMaps[index])
 		course.DirectorySyncMap = cloneMap(s.courses[findCourseIndex(s.courses, course.ID)].DirectorySyncMap)
+		var customOrderLessons []string
+		for _, lessonID := range course.CustomMaterialOrderLessons {
+			if mapped := idMaps[index][lessonID]; mapped != "" {
+				customOrderLessons = append(customOrderLessons, mapped)
+			}
+		}
+		course.CustomMaterialOrderLessons = customOrderLessons
 		for i := range s.teachingPlans {
 			if s.teachingPlans[i].CourseID == course.ID {
 				s.teachingPlans[i].LessonID = idMaps[index][s.teachingPlans[i].LessonID]

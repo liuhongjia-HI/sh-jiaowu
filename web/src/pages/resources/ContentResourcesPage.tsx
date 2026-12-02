@@ -10,7 +10,7 @@ import { ContentEditDialog, CourseDialog, type CourseFormValues, HomeworkSubmiss
 import { canUpload, suggestMaterialTagCode } from './resource-shared';
 import { MaterialUploadOverview } from './MaterialUploadOverview';
 import { CourseDirectorySync } from './CourseDirectorySync';
-import { orderMaterialsByLessonNumber } from './materialDisplayOrder';
+import { orderMaterialsByFilename, orderMaterialsByLessonNumber } from './materialDisplayOrder';
 import { curriculumLessonOptions, formatResourceCurriculumLabel, prepareCurriculumForSave, subjectsMatch, subjectLabel, suggestEquivalentCurriculumLessonId } from '../../utils/curriculum';
 import type { Course, CourseUpsertRequest, CurrentUser, Homework, HomeworkSubmissionSummary, LearningSpace, Material, MaterialReorderRequest, MaterialSyncPreview, MaterialSyncRequest, MaterialSyncResult, QuestionBankItem, StudyPackage } from '../../types/starline';
 import type { UploadFile } from 'antd';
@@ -125,7 +125,8 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
   const [uploadedTo, setUploadedTo] = useListState(`resources:${kind}:uploadedTo`, '');
   const [draggingPackKey, setDraggingPackKey] = useState('');
   const [draggingMaterialId, setDraggingMaterialId] = useState('');
-  const [materialOrder, setMaterialOrder] = useState<'number' | 'saved'>('number');
+  const [materialOrder, setMaterialOrder] = useState<'filename' | 'number' | 'saved'>('filename');
+  const [filenamePreviews, setFilenamePreviews] = useState<Record<string, boolean>>({});
   const [draggingHomeworkId, setDraggingHomeworkId] = useState('');
   const [expandedPacks, setExpandedPacks] = useState<Record<string, boolean>>({});
   const [searchExpansion, setSearchExpansion] = useState<{ keyword: string; packs: Record<string, boolean> }>({ keyword: '', packs: {} });
@@ -422,11 +423,16 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
   });
   const reorderMaterials = useMutation({
     mutationFn: (values: MaterialReorderRequest) => postData('/materials/reorder', values),
-    onSuccess: () => {
+    onSuccess: async (_data, values) => {
+      const refreshMaterials = client.invalidateQueries({ queryKey: ['materials'] });
+      void client.invalidateQueries({ queryKey: ['materials-overview'] });
+      void client.invalidateQueries({ queryKey: ['pending-material-notice-batches'] });
+      await refreshMaterials;
+      if (values.lessonId) {
+        const key = packKey({ courseId: values.courseId, lessonId: values.lessonId, id: '' });
+        setFilenamePreviews(current => ({ ...current, [key]: false }));
+      }
       message.success('讲义展示顺序已保存，小程序会同步更新。');
-      client.invalidateQueries({ queryKey: ['materials'] });
-      client.invalidateQueries({ queryKey: ['materials-overview'] });
-      client.invalidateQueries({ queryKey: ['pending-material-notice-batches'] });
     },
     onError: (error: Error) => message.error(error.message || '排序保存失败，请刷新后重试。')
   });
@@ -507,14 +513,19 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
   const loadError = resources.error || courses.error || (Boolean(packageId) && packages.error);
 
   const materialPacks = kind === 'materials' ? groupMaterialsByLesson(tableRows as Material[], courses.data ?? []) : [];
-  const displayMaterials = (row: MaterialPackRow) => {
-    if (materialOrder === 'saved') return row.materials;
-    const visible = new Map(row.materials.map((item) => [item.id, item]));
-    const complete = (allMaterials.data ?? []).filter((item) => packKey(item) === row.key);
-    const completeIds = new Set(complete.map((item) => item.id));
-    const merged = [...complete.map((item) => visible.get(item.id) ?? item), ...row.materials.filter((item) => !completeIds.has(item.id))];
+  const completeDisplayMaterials = (row: MaterialPackRow) => {
+    const visible = new Map(row.materials.map(item => [item.id, item]));
+    const complete = (allMaterials.data ?? []).filter(item => packKey(item) === row.key);
+    const completeIds = new Set(complete.map(item => item.id));
+    const merged = [...complete.map(item => visible.get(item.id) ?? item), ...row.materials.filter(item => !completeIds.has(item.id))];
     merged.sort((a, b) => (a.sortOrder || Number.MAX_SAFE_INTEGER) - (b.sortOrder || Number.MAX_SAFE_INTEGER));
-    return orderMaterialsByLessonNumber(merged).filter((item) => visible.has(item.id));
+    if (materialOrder === 'number') return orderMaterialsByLessonNumber(merged);
+    if (materialOrder === 'filename' && (!merged.some(item => item.customOrder) || filenamePreviews[row.key])) return orderMaterialsByFilename(merged);
+    return merged;
+  };
+  const displayMaterials = (row: MaterialPackRow) => {
+    const visible = new Set(row.materials.map(item => item.id));
+    return completeDisplayMaterials(row).filter(item => visible.has(item.id));
   };
   const searchKeyword = keyword.trim();
   // Search overrides preserve the browsing state when the query is cleared.
@@ -578,14 +589,16 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
       message.warning('文件只能在同一课节内调整顺序。');
       return;
     }
-    // 使用完整课程列表，保留筛选隐藏的文件及其他课节的位置。
-    const courseMaterials = allMaterials.data.filter((item) => item.courseId === target.courseId);
-    const lessonMaterials = courseMaterials.filter((item) => packKey(item) === packKey(target));
-    const reordered = moveMaterial(lessonMaterials, sourceId, target.id);
-    if (reordered === lessonMaterials) return;
+    const row = materialPacks.find(pack => pack.key === packKey(target));
+    if (!row || !target.lessonId) return;
+    const complete = completeDisplayMaterials(row);
+    const visibleIds = new Set(row.materials.map(item => item.id));
+    const visible = complete.filter(item => visibleIds.has(item.id));
+    const reordered = moveMaterial(visible, sourceId, target.id);
+    if (reordered === visible) return;
     let index = 0;
-    const materialIds = courseMaterials.map((item) => packKey(item) === packKey(target) ? reordered[index++].id : item.id);
-    reorderMaterials.mutate({ courseId: target.courseId, materialIds });
+    const materialIds = complete.map(item => visibleIds.has(item.id) ? reordered[index++].id : item.id);
+    reorderMaterials.mutate({ courseId: target.courseId, lessonId: target.lessonId, materialIds });
   };
 
   const handleHomeworkDrop = (target: Homework) => {
@@ -619,11 +632,11 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
 
     {loading ? <Skeleton active /> : loadError ? <Alert type="error" message={`${title}加载失败，请稍后重试。`} /> : <Card extra={<Space wrap>
       {kind === 'materials' && <>
-        <Segmented<'number' | 'saved'>
+        <Segmented<'filename' | 'number' | 'saved'>
           aria-label="文件显示顺序"
           value={materialOrder}
           onChange={(value) => { setMaterialOrder(value); setDraggingMaterialId(''); }}
-          options={[{ label: '按编号', value: 'number' }, { label: '已保存顺序', value: 'saved' }]}
+          options={[{ label: '按文件名', value: 'filename' }, { label: '按编号', value: 'number' }, { label: '已保存顺序', value: 'saved' }]}
         />
         <Button disabled={!visibleMaterialPacks.some(row => !isPackExpanded(row.key))} onClick={() => setPackExpansion(visibleMaterialPacks.map(row => row.key), true)}>全部展开</Button>
         <Button disabled={!visibleMaterialPacks.some(row => isPackExpanded(row.key))} onClick={() => setPackExpansion(visibleMaterialPacks.map(row => row.key), false)}>全部收起</Button>
@@ -632,7 +645,7 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
         void resources.refetch();
         if (kind === 'materials') void allMaterials.refetch();
       }} />
-      {kind === 'materials' && canManage && <Typography.Text type="secondary">切换至已保存顺序可拖动文件</Typography.Text>}
+      {kind === 'materials' && canManage && materialOrder !== 'number' && <Typography.Text type="secondary">拖动文件或使用方向键调整顺序</Typography.Text>}
       {(courseId || packageId) && onClearFilter && <Button type="link" onClick={onClearFilter}>查看全部讲义</Button>}
     </Space>}>
       {kind === 'materials' ? (
@@ -668,6 +681,10 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
                       disabled={!curriculumLessonOptions((courses.data ?? []).find((course) => course.id === row.courseId)?.curriculum).some((lesson) => lesson.value === row.lessonId)}
                       onClick={() => { setUploadTarget({ courseId: row.courseId, lessonId: row.lessonId, fixed: true }); setOpen(true); }}
                     >上传资料</Button>}
+                    {materialOrder === 'filename' && row.materials.some(item => item.customOrder) && <span>
+                      <span>{filenamePreviews[row.key] ? '文件名顺序' : '自定义顺序'}</span>
+                      <Button type="link" size="small" onClick={() => setFilenamePreviews(current => ({ ...current, [row.key]: !current[row.key] }))}>{filenamePreviews[row.key] ? '查看自定义顺序' : '查看文件名顺序'}</Button>
+                    </span>}
                     <span className="lesson-pack-count">{row.materials.length} 份文件</span>
                     <Button type="link" size="small" aria-expanded={isPackExpanded(row.key)} aria-controls={`lesson-files-${encodeURIComponent(row.key)}`} onClick={() => setPackExpansion([row.key], !isPackExpanded(row.key))}>{isPackExpanded(row.key) ? '收起文件' : '展开文件'}</Button>
                   </div>
@@ -693,13 +710,13 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
                       onDragOver={(event) => { if (draggingMaterialId) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; } }}
                       onDrop={(event) => { if (draggingMaterialId) { event.preventDefault(); event.stopPropagation(); handleMaterialMove(draggingMaterialId, item); } }}
                     >
-                      {canManage && materialOrder === 'saved' && <button type="button" className="material-sort-handle" aria-label={`调整文件顺序：${item.fileName || item.title}`} title="拖动调整同一课节内文件顺序，也可用上下方向键调整" disabled={reorderMaterials.isPending} draggable={!reorderMaterials.isPending}
+                      {canManage && materialOrder !== 'number' && Boolean(row.lessonId) && <button type="button" className="material-sort-handle" aria-label={`调整文件顺序：${item.fileName || item.title}`} title="拖动调整同一课节内文件顺序，也可用上下方向键调整" disabled={reorderMaterials.isPending} draggable={!reorderMaterials.isPending}
                         onDragStart={(event) => { event.stopPropagation(); setDraggingPackKey(''); setDraggingMaterialId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
                         onDragEnd={(event) => { event.stopPropagation(); setDraggingMaterialId(''); }}
                         onKeyDown={(event) => {
                           if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
                           event.preventDefault();
-                          const target = row.materials[index + (event.key === 'ArrowUp' ? -1 : 1)];
+                          const target = displayMaterials(row)[index + (event.key === 'ArrowUp' ? -1 : 1)];
                           if (target) handleMaterialMove(item.id, target);
                         }}
                       ><HolderOutlined /></button>}

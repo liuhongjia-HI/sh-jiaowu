@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"starline/learning-api/internal/domain/learning"
 )
 
@@ -49,6 +50,11 @@ func (s *MemoryStore) canReadTeacherCourse(p learning.Principal, c learning.Cour
 	}
 	return false
 }
+
+func teacherCanViewMaterial(p learning.Principal, m learning.Material) bool {
+	return !p.IsTeacherOnly() || p.TeacherLibrary == nil || p.TeacherLibrary.CanViewDrafts || materialVisibleToStudents(m)
+}
+
 func (s *MemoryStore) teacherLibraryMaterialsUnlocked(p learning.Principal) []learning.Material {
 	out := []learning.Material{}
 	for _, m := range s.materials {
@@ -56,10 +62,11 @@ func (s *MemoryStore) teacherLibraryMaterialsUnlocked(p learning.Principal) []le
 		if !ok || c.LearningSpaceID != m.LearningSpaceID || !s.canReadTeacherCourse(p, c) {
 			continue
 		}
-		if p.IsTeacherOnly() && p.TeacherLibrary != nil && !p.TeacherLibrary.CanViewDrafts && !materialVisibleToStudents(m) {
+		if !teacherCanViewMaterial(p, m) {
 			continue
 		}
 		m = s.decorateMaterial(m)
+		m.CustomOrder = slices.Contains(c.CustomMaterialOrderLessons, m.LessonID)
 		if !p.CanDownloadTeacherMaterial() {
 			m.DownloadURL = ""
 		}
