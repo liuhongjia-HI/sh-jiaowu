@@ -181,6 +181,9 @@ export default function Students({ user }: { user: CurrentUser }) {
   const [periodError, setPeriodError] = useState(false);
   const [checkingOpening, setCheckingOpening] = useState(false);
   const checkingOpeningRef = useRef(false);
+  const openingDirtyRef = useRef(false);
+  const [openingSaveError, setOpeningSaveError] = useState('');
+  const [openingRefreshFailed, setOpeningRefreshFailed] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [selectedStudentIDs, setSelectedStudentIDs] = useState<string[]>([]);
@@ -202,10 +205,9 @@ export default function Students({ user }: { user: CurrentUser }) {
     queryFn: () => getData<StudentDetail>(`/students/${selected?.id}`)
   });
 
-  useEffect(() => {
-    if (!selected || detail.data?.student.id !== selected.id) return;
-    const openableIds = new Set((detail.data.openingMatrix ?? []).map((scope) => scope.learningSpaceId));
-    const selections = (detail.data.grants ?? [])
+  function loadOpeningSelections(studentDetail: StudentDetail) {
+    const openableIds = new Set((studentDetail.openingMatrix ?? []).map((scope) => scope.learningSpaceId));
+    const selections = (studentDetail.grants ?? [])
       .filter((grant) => grant.isDirect && grant.permissionState !== '已到期')
       .flatMap((grant) => (grant.learningSpaceIds ?? []).filter((id) => openableIds.has(id)).map((learningSpaceId) => ({
         learningSpaceId,
@@ -214,6 +216,11 @@ export default function Students({ user }: { user: CurrentUser }) {
     setDirectSelections(selections);
     setInitialDirectSelections(selections);
     setRevokeDirectSpaceIds([]);
+  }
+
+  useEffect(() => {
+    if (!selected || detail.data?.student.id !== selected.id || openingDirtyRef.current) return;
+    loadOpeningSelections(detail.data);
   }, [detail.data, selected]);
 
   useEffect(() => {
@@ -306,16 +313,26 @@ export default function Students({ user }: { user: CurrentUser }) {
       };
       return putData<DirectGrantResult>('/grants/direct', body);
     },
-    onSuccess: (result) => {
-      message.success(`已保存 ${result.studentName} 的直接开通变更，未撤销的历史权限保持不变。`);
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      queryClient.invalidateQueries({ queryKey: ['students', selected?.id, 'detail'] });
+    onSuccess: async (result) => {
+      setOpeningSaveError('');
+      setInitialDirectSelections(directSelections);
+      setRevokeDirectSpaceIds([]);
+      setDirectStartsAt(periodSnapshot?.startsAt ?? '');
+      setDirectEndsAt(periodSnapshot?.endsAt ?? '');
       queryClient.invalidateQueries({ queryKey: ['permissions'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      const refreshed = await detail.refetch();
+      queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] === 'students' && query.queryKey[2] !== 'detail' });
+      if (refreshed.isError || !refreshed.data) {
+        setOpeningRefreshFailed(true);
+        setOpeningSaveError('提交已成功，但刷新开通结果失败，请关闭后重新打开确认');
+        return;
+      }
+      loadOpeningSelections(refreshed.data);
+      message.success(`已保存 ${result.studentName} 的直接开通变更，未撤销的历史权限保持不变。`);
     },
     onError: (err: Error) => {
-      message.error(err.message || '保存失败，请检查课程范围和学习内容。');
-      queryClient.invalidateQueries({ queryKey: ['students', selected?.id, 'detail'] });
+      setOpeningSaveError(`保存失败：${err.message || '请检查网络后重试'}。已保留本次勾选，请检查后重试。`);
     }
   });
 
@@ -444,6 +461,9 @@ export default function Students({ user }: { user: CurrentUser }) {
   } : undefined;
 
   function openStudentDetail(student: Student, tab = 'profile') {
+    openingDirtyRef.current = false;
+    setOpeningSaveError('');
+    setOpeningRefreshFailed(false);
     setSelected(student);
     setStudentDrawerTab(tab);
     setDirectSelections([]);
@@ -469,6 +489,7 @@ export default function Students({ user }: { user: CurrentUser }) {
       || (Boolean(directEndsAt) && directEndsAt !== periodSnapshot?.endsAt));
   const hasUnsavedOpeningChanges = writable && Boolean(selected)
     && (unsavedPermissionChanges || unsavedPeriodChanges || revokeDirectSpaceIds.length > 0);
+  openingDirtyRef.current = hasUnsavedOpeningChanges;
 
   function closeStudentDetail() {
     if (createDirectGrant.isPending || checkingOpeningRef.current) {
@@ -499,6 +520,7 @@ export default function Students({ user }: { user: CurrentUser }) {
 
   async function submitDirectGrant() {
     if (checkingOpeningRef.current || createDirectGrant.isPending) return;
+    setOpeningSaveError('');
     if (!periodSnapshot) {
       confirmDirectGrantChanges();
       return;
@@ -524,8 +546,8 @@ export default function Students({ user }: { user: CurrentUser }) {
         return;
       }
       confirmDirectGrantChanges();
-    } catch {
-      message.error('未能核对最新的开通时间，请重试保存。');
+    } catch (error) {
+      setOpeningSaveError(`未能核对最新的开通时间：${error instanceof Error ? error.message : '请检查网络连接'}。已保留本次勾选，请检查后重试。`);
     } finally {
       checkingOpeningRef.current = false;
       setCheckingOpening(false);
@@ -815,6 +837,8 @@ export default function Students({ user }: { user: CurrentUser }) {
                     startsAt={directStartsAt}
                     endsAt={directEndsAt}
                     submitting={createDirectGrant.isPending || checkingOpening}
+                    saveError={openingSaveError}
+                    refreshFailed={openingRefreshFailed}
                     onSelectionsChange={setDirectSelections}
                     onStartsAtChange={setDirectStartsAt}
                     onEndsAtChange={setDirectEndsAt}
@@ -1225,6 +1249,8 @@ function CourseOpeningPanel({
   startsAt,
   endsAt,
   submitting,
+  saveError,
+  refreshFailed,
   onSelectionsChange,
   onStartsAtChange,
   onEndsAtChange,
@@ -1248,6 +1274,8 @@ function CourseOpeningPanel({
   startsAt: string;
   endsAt: string;
   submitting: boolean;
+  saveError: string;
+  refreshFailed: boolean;
   onSelectionsChange: (values: DirectGrantSelection[]) => void;
   onStartsAtChange: (value: string) => void;
   onEndsAtChange: (value: string) => void;
@@ -1269,7 +1297,7 @@ function CourseOpeningPanel({
                 <Typography.Text>{grant.isDirect ? '单独开通' : '套餐开通'} · {grant.contentTypes.join('、')}</Typography.Text>
                 <Typography.Text>{grant.startsAt} 至 {grant.effectiveUntil} · {grant.permissionState}</Typography.Text>
                 {pending && <Tag color="orange">待撤销，保存后生效</Tag>}
-                {writable && grant.permissionState !== '已到期' && <Button size="small" danger disabled={submitting} onClick={() => {
+                {writable && grant.permissionState !== '已到期' && <Button size="small" danger disabled={submitting || refreshFailed} onClick={() => {
                   if (!grant.isDirect) { onRevokePackage(grant.packageId, grant.packageName); return; }
                   onRevokeDirectSpaceIdsChange(pending
                     ? revokeDirectSpaceIds.filter((id) => !grant.learningSpaceIds.includes(id))
@@ -1302,6 +1330,8 @@ function CourseOpeningPanel({
       startsAt={startsAt}
       endsAt={endsAt}
       submitting={submitting}
+      saveError={saveError}
+      refreshFailed={refreshFailed}
       onSelectionsChange={onSelectionsChange}
       onStartsAtChange={onStartsAtChange}
       onEndsAtChange={onEndsAtChange}
@@ -1492,6 +1522,8 @@ function DirectGrantPanel({
   startsAt,
   endsAt,
   submitting,
+  saveError,
+  refreshFailed,
   onSelectionsChange,
   onStartsAtChange,
   onEndsAtChange,
@@ -1514,6 +1546,8 @@ function DirectGrantPanel({
   startsAt: string;
   endsAt: string;
   submitting: boolean;
+  saveError: string;
+  refreshFailed: boolean;
   onSelectionsChange: (values: DirectGrantSelection[]) => void;
   onStartsAtChange: (value: string) => void;
   onEndsAtChange: (value: string) => void;
@@ -1561,6 +1595,7 @@ function DirectGrantPanel({
     .map((selection) => selection.learningSpaceId));
   const hasPeriodChange = periodChanged && nextKeys.size > 0;
   const hasChanges = changedSpaceIds.size > 0 || hasPeriodChange || pendingRevokeCount > 0;
+  const invalidPeriod = Boolean(nextKeys.size > 0 && startsAt && endsAt && endsAt.slice(0, 10) < startsAt.slice(0, 10));
   const changedScopes = matrix.filter((scope) => changedSpaceIds.has(scope.learningSpaceId));
   const addedOnly = changedScopes.length > 0 && changedScopes.every((scope) => pendingOpenSpaceIds.has(scope.learningSpaceId));
   const changedTerms = [...new Set(changedScopes.map((scope) => termFor(scope.learningSpaceId).label.split(' · ')[0]))];
@@ -1647,7 +1682,7 @@ function DirectGrantPanel({
             {termPicker}
           </Empty>
         ) : (
-          <CourseOpeningMatrix matrix={visibleMatrix} learningSpaces={learningSpaces} selections={selections} currentTermKey={currentTermKey}
+          <CourseOpeningMatrix matrix={visibleMatrix} learningSpaces={learningSpaces} selections={selections} currentTermKey={currentTermKey} readOnly={submitting || refreshFailed}
             termPicker={termPicker} pendingOpenSpaceIds={pendingOpenSpaceIds} onSelectionsChange={onSelectionsChange} onRevokePackage={onRevokePackage} />
         )}
       </div>
@@ -1662,7 +1697,7 @@ function DirectGrantPanel({
                 <Input
                   type="date"
                   aria-label="开通日期"
-                  disabled={periodError}
+                  disabled={periodError || submitting || refreshFailed}
                   value={startsAt.slice(0, 10)}
                   onChange={(event) => onStartsAtChange(event.target.value)}
                 />
@@ -1672,7 +1707,7 @@ function DirectGrantPanel({
                 <Input
                   type="date"
                   aria-label="结束日期"
-                  disabled={periodError}
+                  disabled={periodError || submitting || refreshFailed}
                   value={endsAt.slice(0, 10)}
                   min={startsAt.slice(0, 10) || undefined}
                   onChange={(event) => onEndsAtChange(event.target.value)}
@@ -1691,6 +1726,11 @@ function DirectGrantPanel({
       <div className="student-opening-actions">
         <div className="student-opening-actions-summary">
           <Typography.Text strong aria-live="polite">{hasChanges ? (pendingRevokeCount > 0 ? `将撤销 ${pendingRevokeCount} 个历史范围的直接权限${changedSpaceIds.size > 0 ? `，并修改 ${changedSpaceIds.size} 个课程范围` : ''}` : addedOnly ? `新增 ${changedScopes.length} 个课程范围` : changedSpaceIds.size > 0 ? `将修改 ${changedSpaceIds.size} 个课程范围的权限` : '将更新单独开通权限的生效时间') : '暂无变更'}</Typography.Text>
+          {!hasChanges && !loadingLearningSpaces && !learningSpacesError && !periodLoading && !refreshFailed && <Typography.Text type="secondary" className="student-opening-change-caption">勾选或取消课程范围的开通权限后即可保存。</Typography.Text>}
+          {(loadingLearningSpaces || periodLoading) && <Typography.Text type="secondary" className="student-opening-change-caption">正在加载课程范围和有效期，请稍候。</Typography.Text>}
+          {learningSpacesError && <Typography.Text type="danger" className="student-opening-change-caption">课程范围加载失败，请关闭抽屉后重新打开。</Typography.Text>}
+          {invalidPeriod && <Typography.Text type="danger" className="student-opening-change-caption">结束日期不能早于开通日期，请调整日期。</Typography.Text>}
+          {saveError && <Typography.Text type="danger" role="alert" className="student-opening-change-caption">{saveError}</Typography.Text>}
           {firstChangedScope && <Typography.Text type="secondary" className="student-opening-change-caption">
             {changedTerms.join('、')} · {firstChangedScope.name}{changedScopes.length > 1 && ` 等 ${changedScopes.length} 个范围`}
           </Typography.Text>}
@@ -1710,7 +1750,7 @@ function DirectGrantPanel({
           type="primary"
           icon={<UnlockOutlined />}
           loading={submitting}
-          disabled={loadingLearningSpaces || learningSpacesError || periodLoading || !hasChanges}
+          disabled={loadingLearningSpaces || learningSpacesError || periodLoading || invalidPeriod || refreshFailed || !hasChanges}
           onClick={onSubmit}
         >
           保存变更

@@ -41,6 +41,9 @@ func TestCurrentTermOpeningPreservesOldGrantAndDates(t *testing.T) {
 	app.doJSON(t, http.MethodPost, "/api/grants/direct", admin, learning.DirectGrantCreateRequest{
 		StudentID: student.ID, LearningSpaceIDs: []string{oldSpace}, ContentTypeCodes: []string{"course"}, StartsAt: date(-24), EndsAt: date(12),
 	}, http.StatusOK, nil)
+	app.doJSON(t, http.MethodPost, "/api/grants/direct", admin, learning.DirectGrantCreateRequest{
+		StudentID: student.ID, LearningSpaceIDs: []string{newSpace}, ContentTypeCodes: []string{"course"}, StartsAt: date(-24), EndsAt: date(-10),
+	}, http.StatusOK, nil)
 	findGrant := func(space string) learning.StudentGrant {
 		t.Helper()
 		var detail learning.StudentDetail
@@ -54,6 +57,9 @@ func TestCurrentTermOpeningPreservesOldGrantAndDates(t *testing.T) {
 		return learning.StudentGrant{}
 	}
 	old := findGrant(oldSpace)
+	if expired := findGrant(newSpace); expired.PermissionState != "已到期" {
+		t.Fatalf("current-term grant should be expired before reopening: %+v", expired)
+	}
 	app.doJSON(t, http.MethodPut, "/api/grants/direct", admin, learning.DirectGrantReplaceRequest{
 		StudentID: student.ID, Selections: []learning.DirectGrantSelection{
 			{LearningSpaceID: oldSpace, ContentTypeCodes: []string{"course"}},
@@ -63,7 +69,7 @@ func TestCurrentTermOpeningPreservesOldGrantAndDates(t *testing.T) {
 	if got := findGrant(oldSpace); !reflect.DeepEqual(got, old) {
 		t.Fatalf("old grant changed: before %+v, after %+v", old, got)
 	}
-	if opened := findGrant(newSpace); opened.PermissionState != "生效中" || opened.EffectiveUntil != term.EndsAt {
+	if opened := findGrant(newSpace); opened.PermissionState != "生效中" || opened.StartsAt != term.StartsAt || opened.EffectiveUntil != term.EndsAt {
 		t.Fatalf("current grant not active with expected date: %+v", opened)
 	}
 	token := app.login(t, "/api/auth/demo-student-login", map[string]string{"phone": student.Phone, "password": "123456"})

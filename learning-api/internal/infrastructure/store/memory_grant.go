@@ -299,7 +299,7 @@ func (s *MemoryStore) replaceDirectGrantUnlocked(operator string, req learning.D
 		s.refreshSpaceAccessForPackage(packageID)
 		selectionStartsAt, selectionEndsAt := startsAt, endsAt
 		if !periodChanged {
-			if existing, ok := s.directGrantPeriod(student.ID, packageID); ok {
+			if existing, ok := s.directGrantPeriod(student.ID, packageID); ok && grantPermissionState(existing) != "已到期" {
 				selectionStartsAt, selectionEndsAt = existing.StartsAt, grantEndsAt(existing)
 			} else {
 				selectionStartsAt, selectionEndsAt = s.defaultDirectGrantPeriod()
