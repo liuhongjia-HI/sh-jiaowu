@@ -226,3 +226,79 @@ test('默认展示当前 Term，开通本期时保留隐藏的旧权限且不提
   await chooseTerm('Term 1 · S1 Q1');
   await expect(first.locator('.ant-card').filter({ hasText: '英语上阶段' }).getByRole('checkbox', { name: '习题练习' })).toBeChecked();
 });
+
+test('课程开通失败后说明原因并保留勾选，可重试保存', async ({ page }, testInfo) => {
+  const student = { id: 'retry-student', name: '测试学生', grade: '四年级', phone: '', accountStatus: '正常', learningStatus: '未开始', activeOpenings: [], openedPackages: [], openedPackageRefs: [], streakDays: 0, badgeCount: 0 };
+  const space = { id: 'science', name: '四年级科学 S1Q2', grade: '四年级', subject: 'Science', semester: 'S1', phase: 'Q2', level: 'S', status: '启用' };
+  let defaultsCalls = 0;
+  let writes = 0;
+  let saved = false;
+  let failReadback = false;
+  await page.addInitScript(() => localStorage.setItem('starline_admin_token', 'test-token'));
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    let data: unknown = [];
+    if (path.endsWith('/auth/me')) data = { userId: 'test', name: '管理员', roles: ['super_admin'] };
+    else if (path.endsWith('/grants/direct/default')) {
+      defaultsCalls++;
+      if (defaultsCalls === 2) {
+        await route.fulfill({ status: 503, json: { code: 1, message: '校历暂不可用' } });
+        return;
+      }
+      data = { startsAt: '2026-12-02', endsAt: '2027-01-14', currentTerm: { semester: 'S1', phase: 'Q2' } };
+    } else if (path.endsWith('/grants/direct') && route.request().method() === 'PUT') {
+      writes++;
+      if (writes === 1) {
+        await route.fulfill({ status: 400, json: { code: 1, message: '课程范围暂不可用' } });
+        return;
+      }
+      saved = true;
+      failReadback = true;
+      data = { studentName: student.name };
+    } else if (path.endsWith('/students/retry-student')) {
+      if (failReadback) {
+        await route.fulfill({ status: 503, json: { code: 1, message: '详情暂不可用' } });
+        return;
+      }
+      data = {
+        student, grants: saved ? [{ isDirect: true, permissionState: '生效中', learningSpaceIds: ['science'], contentTypes: ['课程', '讲义', '题', '下载'], packageId: 'direct', packageName: '单独开通' }] : [],
+        openingMatrix: [{ learningSpaceId: 'science', name: space.name, subject: 'Science', subjectId: 'science', subjectSortOrder: 1, content: ['course', 'handout', 'question', 'download'].map(contentTypeCode => ({ contentTypeCode, opened: saved, directOpened: saved, packageOpened: false, packageNames: [], packageGrants: [], items: [] })) }], permissions: {}, learningRecords: [], notices: [], logs: []
+      };
+    } else if (path.endsWith('/students')) data = [student];
+    else if (path.endsWith('/learning-spaces')) data = [space];
+    await route.fulfill({ json: { code: 0, message: 'ok', data } });
+  });
+  await page.goto('/students');
+  await page.getByRole('button', { name: '课程开通', exact: true }).click();
+  const drawer = page.getByRole('dialog');
+  const save = drawer.getByRole('button', { name: '保存变更' });
+  const course = drawer.getByRole('checkbox', { name: '课程学习' });
+  await expect(save).toBeDisabled();
+  await expect(drawer.getByText('勾选或取消课程范围的开通权限后即可保存。')).toBeVisible();
+  await course.check();
+  await drawer.getByLabel('结束日期').fill('2026-11-30');
+  await expect(drawer.getByText('结束日期不能早于开通日期，请调整日期。')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await drawer.getByLabel('结束日期').fill('2027-01-14');
+  await save.click();
+  await expect(drawer.getByRole('alert').filter({ hasText: '校历暂不可用' })).toBeVisible();
+  await expect(course).toBeChecked();
+  await save.click();
+  await expect(drawer.getByRole('alert').filter({ hasText: '课程范围暂不可用' })).toBeVisible();
+  await drawer.screenshot({ path: testInfo.outputPath('opening-save-error.png'), animations: 'disabled' });
+  await expect(course).toBeChecked();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(course).toBeChecked();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect.poll(() => writes).toBe(2);
+  await expect(drawer.getByText(/提交已成功，但刷新开通结果失败/)).toBeVisible({ timeout: 15000 });
+  await expect(course).toBeDisabled();
+  await expect(save).toBeDisabled();
+  await drawer.locator('.ant-drawer-close').click();
+  await expect(page.getByRole('dialog', { name: '课程开通变更尚未保存' })).toHaveCount(0);
+  failReadback = false;
+  await page.getByRole('button', { name: '课程开通', exact: true }).click();
+  await expect(course).toBeChecked();
+  await expect(drawer.getByText(/提交已成功，但刷新开通结果失败/)).toHaveCount(0);
+});

@@ -166,6 +166,74 @@ func TestReplaceDirectGrantWithCourseKeepsFullLearningContent(t *testing.T) {
 	}
 }
 
+func TestReplaceDirectGrantReopensExpiredAndRevokedPermissionsUsingDefaultPeriod(t *testing.T) {
+	store := openingTestStore()
+	student := store.students[0]
+	now := time.Now()
+	expiredSpace := "space-g04-science-s1-q2"
+	revokedSpace := "space-g04-geography-s1-q2"
+	futureSpace := "space-g04-english-s1-q2"
+	selections := []learning.DirectGrantSelection{
+		{LearningSpaceID: expiredSpace, ContentTypeCodes: []string{"course"}},
+		{LearningSpaceID: revokedSpace, ContentTypeCodes: []string{"question"}},
+		{LearningSpaceID: futureSpace, ContentTypeCodes: []string{"handout"}},
+	}
+	req := learning.DirectGrantReplaceRequest{StudentID: student.ID, Selections: selections}
+	if _, err := store.ReplaceDirectGrant("运营教务", req); err != nil {
+		t.Fatal(err)
+	}
+
+	expiredStart := now.AddDate(0, 0, -27).Format("2006-01-02")
+	expiredEnd := now.AddDate(0, 0, -18).Format("2006-01-02")
+	futureStart := now.AddDate(0, 0, 3).Format("2006-01-02")
+	futureEnd := now.AddDate(0, 0, 10).Format("2006-01-02")
+	for _, scenario := range []struct {
+		space, startsAt, endsAt, status string
+	}{
+		{expiredSpace, expiredStart, expiredEnd, "active"},
+		{revokedSpace, expiredStart, futureEnd, "revoked"},
+		{futureSpace, futureStart, futureEnd, "active"},
+	} {
+		index, ok := store.findGrantIndex(student.ID, directGrantPackageID(student.ID, scenario.space))
+		if !ok {
+			t.Fatalf("missing setup grant for %s", scenario.space)
+		}
+		grant := &store.grants[index]
+		grant.StartsAt = scenario.startsAt
+		grant.EndsAt = scenario.endsAt
+		grant.EffectiveUntil = scenario.endsAt
+		grant.Status = scenario.status
+		store.replaceSpaceAccessForGrant(*grant)
+	}
+
+	defaults := store.DirectGrantPeriodDefault()
+	if _, err := store.ReplaceDirectGrant("运营教务", req); err != nil {
+		t.Fatal(err)
+	}
+	for _, space := range []string{expiredSpace, revokedSpace} {
+		grant, ok := store.directGrantPeriod(student.ID, directGrantPackageID(student.ID, space))
+		if !ok || !grantActive(grant) || grant.StartsAt != defaults.StartsAt || grantEndsAt(grant) != defaults.EndsAt {
+			t.Fatalf("%s should reopen using %s to %s: %#v", space, defaults.StartsAt, defaults.EndsAt, grant)
+		}
+	}
+	grant, ok := store.directGrantPeriod(student.ID, directGrantPackageID(student.ID, futureSpace))
+	if !ok || grantPermissionState(grant) != "未开始" || grant.StartsAt != futureStart || grantEndsAt(grant) != futureEnd {
+		t.Fatalf("future grant should retain its scheduled period: %#v", grant)
+	}
+
+	for _, scope := range store.openingMatrixForStudent(student) {
+		if scope.LearningSpaceID != expiredSpace {
+			continue
+		}
+		for _, cell := range scope.Content {
+			if cell.ContentTypeCode == "course" && cell.Opened && cell.DirectOpened {
+				return
+			}
+		}
+	}
+	t.Fatal("reopened course permission should remain checked after reloading the opening matrix")
+}
+
 func TestReplaceDirectGrantReturnsEmptyArraysWhenAllContentIsCancelled(t *testing.T) {
 	store := NewMemoryStore()
 	studentID := "stu-001"

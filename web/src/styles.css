@@ -2567,6 +2567,10 @@ button.schedule-block:hover {
   overflow-wrap: anywhere;
 }
 
+.student-opening-actions-summary .ant-typography.ant-typography-danger {
+  color: #b42318;
+}
+
 .student-package-expiry {
   font-size: 12px;
   line-height: 20px;
