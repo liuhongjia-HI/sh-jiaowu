@@ -50,7 +50,13 @@ export function orderMaterialsByLessonNumber<T extends NumberedFile>(items: T[])
 }
 
 const filenameCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+const defaultTagOrder = new Map([['HD', 0], ['BLANK', 1], ['HW', 2]]);
 
 export function orderMaterialsByFilename<T extends { fileName?: string; title?: string }>(items: T[]): T[] {
   return [...items].sort((a, b) => filenameCollator.compare(a.fileName || a.title || '', b.fileName || b.title || ''));
+}
+
+export function orderMaterialsByDefault<T extends { tagCode?: string; fileName?: string; title?: string }>(items: T[]): T[] {
+  const tagRank = (item: T) => defaultTagOrder.get(item.tagCode?.trim().toUpperCase() ?? '') ?? defaultTagOrder.size;
+  return orderMaterialsByFilename(items).sort((a, b) => tagRank(a) - tagRank(b));
 }

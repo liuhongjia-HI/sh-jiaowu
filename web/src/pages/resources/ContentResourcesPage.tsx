@@ -10,12 +10,13 @@ import { ContentEditDialog, CourseDialog, type CourseFormValues, HomeworkSubmiss
 import { canUpload, suggestMaterialTagCode } from './resource-shared';
 import { MaterialUploadOverview } from './MaterialUploadOverview';
 import { CourseDirectorySync } from './CourseDirectorySync';
-import { orderMaterialsByFilename, orderMaterialsByLessonNumber } from './materialDisplayOrder';
+import { orderMaterialsByDefault, orderMaterialsByFilename, orderMaterialsByLessonNumber } from './materialDisplayOrder';
 import { curriculumLessonOptions, formatResourceCurriculumLabel, prepareCurriculumForSave, subjectsMatch, subjectLabel, suggestEquivalentCurriculumLessonId } from '../../utils/curriculum';
 import type { Course, CourseUpsertRequest, CurrentUser, Homework, HomeworkSubmissionSummary, LearningSpace, Material, MaterialReorderRequest, MaterialSyncPreview, MaterialSyncRequest, MaterialSyncResult, QuestionBankItem, StudyPackage } from '../../types/starline';
 import type { UploadFile } from 'antd';
 
 type ResourceKind = 'materials' | 'homework';
+type MaterialOrder = 'default' | 'filename' | 'number' | 'saved';
 type UploadValues = { title: string; courseId: string; lessonId: string; tagCode?: string; allowDownload?: boolean; deadline?: string; deadlineAt?: string; assessmentType?: 'practice' | 'mock_exam'; questionIds?: string[]; fileList?: UploadFile[] };
 type ContentValues = UploadValues & { status: string };
 type MaterialUploadFailure = { fileName: string; reason: string; file: File; title: string; tagCode: string; allowDownload: boolean };
@@ -125,7 +126,7 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
   const [uploadedTo, setUploadedTo] = useListState(`resources:${kind}:uploadedTo`, '');
   const [draggingPackKey, setDraggingPackKey] = useState('');
   const [draggingMaterialId, setDraggingMaterialId] = useState('');
-  const [materialOrder, setMaterialOrder] = useState<'filename' | 'number' | 'saved'>('filename');
+  const [materialOrder, setMaterialOrder] = useState<MaterialOrder>('default');
   const [filenamePreviews, setFilenamePreviews] = useState<Record<string, boolean>>({});
   const [draggingHomeworkId, setDraggingHomeworkId] = useState('');
   const [expandedPacks, setExpandedPacks] = useState<Record<string, boolean>>({});
@@ -520,8 +521,9 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
     const merged = [...complete.map(item => visible.get(item.id) ?? item), ...row.materials.filter(item => !completeIds.has(item.id))];
     merged.sort((a, b) => (a.sortOrder || Number.MAX_SAFE_INTEGER) - (b.sortOrder || Number.MAX_SAFE_INTEGER));
     if (materialOrder === 'number') return orderMaterialsByLessonNumber(merged);
-    if (materialOrder === 'filename' && (!merged.some(item => item.customOrder) || filenamePreviews[row.key])) return orderMaterialsByFilename(merged);
-    return merged;
+    if (materialOrder === 'saved') return merged;
+    if (merged.some(item => item.customOrder)) return filenamePreviews[row.key] ? orderMaterialsByFilename(merged) : merged;
+    return materialOrder === 'default' ? orderMaterialsByDefault(merged) : orderMaterialsByFilename(merged);
   };
   const displayMaterials = (row: MaterialPackRow) => {
     const visible = new Set(row.materials.map(item => item.id));
@@ -632,11 +634,11 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
 
     {loading ? <Skeleton active /> : loadError ? <Alert type="error" message={`${title}加载失败，请稍后重试。`} /> : <Card extra={<Space wrap>
       {kind === 'materials' && <>
-        <Segmented<'filename' | 'number' | 'saved'>
+        <Segmented<MaterialOrder>
           aria-label="文件显示顺序"
           value={materialOrder}
           onChange={(value) => { setMaterialOrder(value); setDraggingMaterialId(''); }}
-          options={[{ label: '按文件名', value: 'filename' }, { label: '按编号', value: 'number' }, { label: '已保存顺序', value: 'saved' }]}
+          options={[{ label: '默认顺序', value: 'default' }, { label: '按文件名', value: 'filename' }, { label: '按编号', value: 'number' }, { label: '已保存顺序', value: 'saved' }]}
         />
         <Button disabled={!visibleMaterialPacks.some(row => !isPackExpanded(row.key))} onClick={() => setPackExpansion(visibleMaterialPacks.map(row => row.key), true)}>全部展开</Button>
         <Button disabled={!visibleMaterialPacks.some(row => isPackExpanded(row.key))} onClick={() => setPackExpansion(visibleMaterialPacks.map(row => row.key), false)}>全部收起</Button>
@@ -681,7 +683,7 @@ export function ContentResourcesPage({ kind, user, courseId, syncLessonId, packa
                       disabled={!curriculumLessonOptions((courses.data ?? []).find((course) => course.id === row.courseId)?.curriculum).some((lesson) => lesson.value === row.lessonId)}
                       onClick={() => { setUploadTarget({ courseId: row.courseId, lessonId: row.lessonId, fixed: true }); setOpen(true); }}
                     >上传资料</Button>}
-                    {materialOrder === 'filename' && row.materials.some(item => item.customOrder) && <span>
+                    {(materialOrder === 'default' || materialOrder === 'filename') && row.materials.some(item => item.customOrder) && <span>
                       <span>{filenamePreviews[row.key] ? '文件名顺序' : '自定义顺序'}</span>
                       <Button type="link" size="small" onClick={() => setFilenamePreviews(current => ({ ...current, [row.key]: !current[row.key] }))}>{filenamePreviews[row.key] ? '查看自定义顺序' : '查看文件名顺序'}</Button>
                     </span>}

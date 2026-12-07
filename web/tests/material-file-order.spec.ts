@@ -52,6 +52,31 @@ async function drag(page: Page, source: string, target: string) {
   await page.locator('.lesson-pack-file').filter({ hasText: target }).dispatchEvent('drop', { dataTransfer: transfer });
 }
 
+test('default lesson file order is HD, Blank, HW until an editor saves an order', async ({ page }, testInfo) => {
+  const tagCodes = ['Blank', 'HD', 'HW', 'Exam'];
+  const fixture = tagCodes.map((tagCode, index) => {
+    const fileName = `${tagCode}_G6S1Q2_His_S&S+_3.2_Early Egypt_26-27.pdf`;
+    return { ...initial[0], id: `egypt-${index}`, tagCode, fileName, title: fileName, sortOrder: index + 1 };
+  });
+  const { writes } = await setup(page, false, false, fixture);
+  const files = page.locator('.lesson-pack-file-tag');
+  await page.locator('.lesson-pack').screenshot({ path: testInfo.outputPath('lesson-files.png') });
+  await expect(files).toHaveText(['HD', 'Blank', 'HW', 'Exam']);
+  await page.getByText('按文件名', { exact: true }).click();
+  await expect(files).toHaveText(['Blank', 'Exam', 'HD', 'HW']);
+  await page.getByText('已保存顺序', { exact: true }).click();
+  await expect(files).toHaveText(tagCodes);
+  expect(writes).toHaveLength(0);
+
+  await page.getByText('默认顺序', { exact: true }).click();
+  await page.getByRole('button', { name: `调整文件顺序：${fixture[2].fileName}`, exact: true }).press('ArrowUp');
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toEqual({ courseId: 'c1', lessonId: 'l1', materialIds: ['egypt-1', 'egypt-2', 'egypt-0', 'egypt-3'] });
+  await page.reload();
+  await page.getByRole('button', { name: '全部展开', exact: true }).click();
+  await expect(files).toHaveText(['HD', 'HW', 'Blank', 'Exam']);
+});
+
 test('file timestamps and cross-tag order survive reload; pack drag still works', async ({ page }) => {
   const { writes } = await setup(page);
   await page.getByText('已保存顺序', { exact: true }).click();
