@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { deleteData, getData, postData, putData } from '../../services/http';
 import { ActionButton, CardList, InfoCard, ListViewToggle, useListViewMode } from '../../components/ListViews';
-import { CourseDialog, type CourseFormValues } from './ResourceDialogs';
+import { CourseDialog, defaultCourseName, type CourseFormValues } from './ResourceDialogs';
 import { DEFAULT_PHASES, DEFAULT_SEMESTERS, formatLearningSpace, gradeOptions, phaseLabel, prepareCurriculumForSave, semesterLabel, subjectLabel, subjectOptions, subjectsForGrade, subjectsMatch, useSubjectCatalog } from '../../utils/curriculum';
 import type { Course, CourseCopyResult, CourseFamily, CourseUpsertRequest, CurrentUser, LearningSpace } from '../../types/starline';
 import { useSearchParams } from 'react-router-dom';
@@ -273,7 +273,7 @@ function CourseCatalog({ user, onViewMaterials }: { user?: CurrentUser; onViewMa
     const first = selectedFamilySpaces.find(space => space.id === selectedFamilyIDs[0]);
     if (!first) return;
     setFamilySpaceIDs(selectedFamilyIDs);
-    familyForm.setFieldsValue({ name: `${first.grade}${first.subject} ${first.semester} ${first.phase} 课程`, grade: first.grade, subject: first.subject, learningSpaceId: first.id, curriculum: [], status: '启用' });
+    familyForm.setFieldsValue({ name: defaultCourseName(first), grade: first.grade, subject: first.subject, learningSpaceId: first.id, curriculum: [], status: '启用' });
     setFamilySetupOpen(false);
     setFamilyCreateOpen(true);
   }

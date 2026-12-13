@@ -1,3 +1,4 @@
+import { subjectShortLabel } from '../../utils/subject-colors';
 import { Alert, Button, Card, Checkbox, Empty, Form, Input, InputNumber, Modal, Pagination, Radio, Select, Skeleton, Space, Table, Tag, Typography, Upload, message } from 'antd';
 import type { FormInstance, TableColumnsType, UploadFile } from 'antd';
 import { CheckCircleOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, InboxOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -261,6 +262,18 @@ export function SettingDialog({
   );
 }
 
+export function defaultCourseName({ grade, subject, semester = '', phase = '' }: {
+  grade: string;
+  subject: string;
+  semester?: string;
+  phase?: string;
+}) {
+  const index = gradeIndex(grade);
+  const code = index >= 0 ? `G${index + 1}` : grade;
+  const term = (semester + phase).toUpperCase();
+  return `${code}${term} ${subjectShortLabel(subject).trim() || subject}`;
+}
+
 export function CourseDialog({
   form,
   open,
@@ -363,9 +376,9 @@ export function CourseDialog({
   const hasSpaceOptions = spaceOptions.length > 0;
   const selectedSpace = availableSpaces.find((space) => space.id === selectedSpaceId);
   const autoCourseName = selectedSpace
-    ? `${selectedSpace.grade}${selectedSpace.subject} ${selectedSpace.semester} ${selectedSpace.phase} 课程`
+    ? defaultCourseName(selectedSpace)
     : grade && subject
-      ? `${grade}${subject}课程`
+      ? defaultCourseName({ grade, subject })
       : '';
 
   useEffect(() => {
@@ -573,7 +586,7 @@ export function CourseDialog({
         else onSubmit({ ...values, curriculum: curriculumNodes, referenceMoves });
       }}>
         <Form.Item name="name" label="课程名称" rules={[{ required: true, message: '请输入课程名称' }]}>
-          <Input placeholder="例如：五年级英语 S1 Q1 阅读课程" />
+          <Input placeholder="例如：G5S1Q2 Eng" />
         </Form.Item>
         <Space.Compact block>
           <Form.Item name="grade" label="年级" rules={[{ required: true, message: '请选择年级' }]} style={{ width: '50%' }}>
