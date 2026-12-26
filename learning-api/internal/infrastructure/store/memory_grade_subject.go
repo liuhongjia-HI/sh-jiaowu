@@ -328,7 +328,7 @@ func (s *MemoryStore) previewCourseForGradeSubject(studentID string, meta learni
 func (s *MemoryStore) previewContentCounts(course learning.Course) (int, int) {
 	lessonID, ok := s.previewLessonForCourse(course)
 	if !ok {
-		return 0, 0
+		return len(s.unitPreviewHandouts(course)), 0
 	}
 	materials, homework := 0, 0
 	for _, item := range s.materials {

@@ -1532,7 +1532,8 @@ func (s *MemoryStore) previewCoursesForStudent(studentID string) []learning.Cour
 		if !exists || space.Grade != grade || !stage.isCurrent(spaceStage(space)) {
 			continue
 		}
-		if _, ready := s.previewLessonForCourse(course); !ready {
+		if _, ready := s.previewLessonForCourse(course); !ready && (space.Status != learning.StatusEnabled ||
+			s.hasAnyContentGrantForLearningSpace(studentID, space.ID) || len(s.unitPreviewHandouts(course)) == 0) {
 			continue
 		}
 		key := subjectSlug(course.Subject)
@@ -1578,6 +1579,39 @@ func (s *MemoryStore) previewCourseOrder(course learning.Course) string {
 	return semester + phase + level + course.ID
 }
 
+// Unit 直属讲义只开放在线查看。旧体验、下载和习题仍使用 previewLessonForCourse。
+func (s *MemoryStore) unitPreviewHandouts(course learning.Course) []learning.Material {
+	unit := firstPreviewUnit(course.Curriculum)
+	if unit == nil || unit.ID == "" || !curriculumLeaf(course.Curriculum, unit.ID) {
+		return nil
+	}
+	var out []learning.Material
+	for _, m := range s.materials {
+		// 共用目录的不同班型可有相同节点 ID，必须核对课程和学习空间。
+		if m.LessonID != unit.ID || m.LearningSpaceID != course.LearningSpaceID ||
+			(m.CourseID != "" && m.CourseID != course.ID) || !materialVisibleToStudents(m) || !materialTagIn(m.TagCode, materialHandoutTags...) {
+			continue
+		}
+		m.CourseID = course.ID
+		out = append(out, m)
+	}
+	return out
+}
+
+func firstPreviewUnit(nodes []learning.CurriculumNode) *learning.CurriculumNode {
+	var first *learning.CurriculumNode
+	for i := range nodes {
+		n := &nodes[i]
+		if n.ParentID != "" || n.Type != learning.CurriculumUnit {
+			continue
+		}
+		if first == nil || n.SortOrder < first.SortOrder || (n.SortOrder == first.SortOrder && n.Name < first.Name) {
+			first = n
+		}
+	}
+	return first
+}
+
 // previewLessonForCourse 沿首个目录分支选择体验节点：优先小节，无小节则选节。
 func (s *MemoryStore) previewLessonForCourse(course learning.Course) (string, bool) {
 	children := map[string][]learning.CurriculumNode{}
@@ -1594,13 +1628,7 @@ func (s *MemoryStore) previewLessonForCourse(course learning.Course) (string, bo
 	}
 	// 体验必须从第一单元的第一章开始，而不是把所有 Lesson 拍平后按编号挑一个；
 	// 这样后续即使不同单元里的课节编号重复，也不会跳到第二单元。
-	var firstUnit *learning.CurriculumNode
-	for index := range children[""] {
-		if children[""][index].Type == learning.CurriculumUnit {
-			firstUnit = &children[""][index]
-			break
-		}
-	}
+	firstUnit := firstPreviewUnit(course.Curriculum)
 	// 只沿第一条目录分支选择：有小节选首小节，没有小节选节本身。
 	var firstLesson func(string) string
 	firstLesson = func(parentID string) string {
@@ -1859,6 +1887,12 @@ func (s *MemoryStore) materialsForStudent(studentID string) []learning.Material 
 	}
 	for _, course := range s.previewCoursesForStudent(studentID) {
 		if s.hasAnyContentGrantForLearningSpace(studentID, course.LearningSpaceID) {
+			continue
+		}
+		if handouts := s.unitPreviewHandouts(course); len(handouts) > 0 {
+			for _, m := range handouts {
+				out = appendMaterialUnique(out, s.decorateMaterial(m))
+			}
 			continue
 		}
 		lessonID, ready := s.previewLessonForCourse(course)
