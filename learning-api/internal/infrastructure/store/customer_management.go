@@ -55,7 +55,7 @@ func (s *MemoryStore) customerView(c customer, keyword string) (learning.Custome
 	return item, match
 }
 
-func (s *MemoryStore) customerList(history bool, id string) ([]customer, error) {
+func (s *MemoryStore) customerList(source, id string) ([]customer, error) {
 	var list []customer
 	if s.miniAppID == "" {
 		return list, nil
@@ -93,12 +93,14 @@ func (s *MemoryStore) customerList(history bool, id string) ([]customer, error) 
 			}
 		}
 	}
-	if history {
+	if source == "" || source == "all" || source == "history" {
 		seen := map[string]bool{"": true}
 		for _, c := range list {
 			seen[c.open] = true
 		}
-		list = nil
+		if source == "history" {
+			list = nil
+		}
 		add := func(open string) {
 			if !seen[open] && !strings.HasPrefix(open, "demo-") && open != "bootstrap-super" {
 				seen[open] = true
@@ -114,7 +116,7 @@ func (s *MemoryStore) customerList(history bool, id string) ([]customer, error) 
 	}
 	sort.Slice(list, func(i, j int) bool {
 		a, b := list[i], list[j]
-		if history {
+		if a.id == "" && b.id == "" {
 			return a.open < b.open
 		}
 		if a.last == b.last {
@@ -129,7 +131,7 @@ func (s *MemoryStore) SearchCustomers(q learning.CustomerSearch) (learning.Custo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := learning.CustomerPage{Items: []learning.Customer{}}
-	list, err := s.customerList(q.Source == "history", "")
+	list, err := s.customerList(q.Source, "")
 	if err != nil {
 		return out, err
 	}
@@ -163,7 +165,7 @@ func (s *MemoryStore) customerDetailLocked(id string) (learning.Customer, error)
 	if id == "" {
 		return learning.Customer{}, learning.ErrCustomerMissing
 	}
-	rows, err := s.customerList(false, id)
+	rows, err := s.customerList("registered", id)
 	if err != nil {
 		return learning.Customer{}, err
 	}

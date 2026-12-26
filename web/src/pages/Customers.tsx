@@ -21,7 +21,7 @@ type Customer = {
 };
 type CustomerPage = { items: Customer[]; total: number };
 type Feedback = { type: 'success' | 'error' | 'warning'; message: string };
-const defaults = { source: 'registered', keyword: '', identity: '', verification: '', page: 1, pageSize: 20 };
+const defaults = { source: 'all', keyword: '', identity: '', verification: '', page: 1, pageSize: 20 };
 const identity = (row: Customer) => row.isCourseAdmin ? '小程序管理员' : '普通用户';
 const customerUrl = (row: Customer) => '/customers/' + encodeURIComponent(row.customerId);
 const students = (row: Customer) => (row.students || []).map(student => [student.name, student.grade].filter(Boolean).join(' · '));
@@ -115,7 +115,23 @@ export default function Customers() {
   }
 
   const busy = !!checking || saving;
-  const labels = history ? ['历史绑定待核验', '请用该微信重新登录小程序，完成后刷新'] : ['已登录客户', '请在小程序「我的」中核验微信身份'];
+  function explainVerification(row: Customer) {
+    Modal.info({
+      title: '设置管理员前需要核验微信身份',
+      content: <Space direction="vertical">
+        <strong>{row.nickname || '未设置昵称'} · {row.maskedPhone || '未记录手机号'}</strong>
+        <div>请本人用该微信登录小程序，进入 Me，点击 Verify WeChat identity 完成核验。若已核验，直接刷新即可。</div>
+        <div>刷新后请核对客户编号，再确认授权。</div>
+      </Space>,
+      okText: '刷新列表',
+      closable: true,
+      onOk: () => {
+        if (history) search({ source: 'all', verification: '', identity: '' });
+        else if (filters.verification) search({ verification: '' });
+        else void list.refetch();
+      }
+    });
+  }
   const action = selected?.isCourseAdmin ? '取消管理员' : '设为小程序管理员';
   const hasFilter = !!(filters.keyword || filters.identity || filters.verification);
 
@@ -123,17 +139,19 @@ export default function Customers() {
     <div>
       <Card>
         <Tabs activeKey={filters.source}
-          items={[{ key: 'registered', label: '已登录客户' }, { key: 'history', label: '历史绑定待核验' }]}
+          items={[{ key: 'all', label: '全部用户' }, { key: 'registered', label: '已登录客户' }, { key: 'history', label: '历史绑定' }]}
           onChange={source => search({ source, identity: '', verification: '' })}
           tabBarExtraContent={<Button icon={<ReloadOutlined />} loading={list.isFetching} disabled={busy}
             onClick={() => { setFeedback(undefined); void list.refetch(); }}>刷新</Button>}
         />
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
           <Space wrap>
-            <Input.Search allowClear enterButton="查询" value={keyword} autoComplete="off" style={{ width: 378, maxWidth: '100%' }}
-              placeholder="客户编号、昵称、学生、手机号或尾四位"
-              onChange={event => setKeyword(event.target.value)}
-              onSearch={value => search({ keyword: value.trim() })} />
+            <Space.Compact style={{ width: 378, maxWidth: '100%' }}>
+              <Input allowClear value={keyword} autoComplete="off" placeholder="客户编号、昵称、学生、手机号或尾四位"
+                onChange={event => setKeyword(event.target.value)}
+                onClear={() => search({ keyword: '' })} onPressEnter={() => search({})} />
+              <Button aria-label="查询" onClick={() => search({})}>查询</Button>
+            </Space.Compact>
             {!history && <>
               <Select aria-label="身份" style={{ width: 155 }} value={filters.identity} onChange={identity => search({ identity })}
                 options={[{ value: '', label: '全部身份' }, { value: 'normal', label: '普通用户' }, { value: 'admin', label: '小程序管理员' }]} />
@@ -141,14 +159,13 @@ export default function Customers() {
                 options={[{ value: '', label: '全部核验状态' }, ...Object.entries(verificationLabels).map(([value, label]) => ({ value, label }))]} />
             </>}
             <Button type="text" onClick={reset}>清除筛选</Button>
-            <Typography.Text type="secondary">{labels[0]} {list.data ? total + ' 人' : '—'}</Typography.Text>
+            <Typography.Text type="secondary">共 {list.data ? total : '—'} 人</Typography.Text>
           </Space>
-          {history && <Alert showIcon type="info" message={labels[1]} />}
           {feedback && <Alert showIcon type={feedback.type} message={feedback.message} />}
           {list.isError ? <Alert showIcon type="error" message="客户列表加载失败，已保留筛选条件。" action={<Button onClick={() => void list.refetch()}>重试</Button>} /> :
             <Table<Customer> size="middle" loading={list.isFetching} scroll={{ x: history ? 680 : 890 }}
               rowKey="key" dataSource={(list.data?.items ?? []).map((row, index) => ({ ...row, key: row.customerId || 'history-' + index }))}
-              locale={{ emptyText: <Empty description={hasFilter ? '没有符合筛选条件的客户' : '暂无' + labels[0]} /> }}
+              locale={{ emptyText: <Empty description={hasFilter ? '没有符合筛选条件的客户' : '暂无客户'} /> }}
               pagination={{ current: filters.page, pageSize: filters.pageSize, total, hideOnSinglePage: true, showSizeChanger: true,
                 onChange: (page, pageSize) => setFilters({ ...filters, page, pageSize }) }}
               columns={[
@@ -168,19 +185,23 @@ export default function Customers() {
                 } },
                 { title: history ? '核验状态' : '身份 / 核验状态', width: 137, render: (_, row) => (
                   <Space direction="vertical" size={4}>
-                    {!history && (row.isCourseAdmin ? <Tag color="blue">{identity(row)}</Tag> : identity(row))}
+                    {!history && (row.isCourseAdmin ? <Tag color="blue">{identity(row)}</Tag> : row.customerId ? identity(row) : '历史绑定')}
                     <Tag color={row.verification === 'verified' ? 'green' : 'orange'}>{verificationLabels[row.verification] || '待核验'}</Tag>
                   </Space>
                 ) },
                 { title: '最近登录 / 首次记录登录', width: 185, hidden: history, render: (_, row) => (
-                  <div>{row.lastLoginAt || '未记录'}<div><Typography.Text type="secondary">{row.firstLoginAt || '未记录'}</Typography.Text></div></div>
+                  !row.customerId ? <Typography.Text type="secondary">未记录</Typography.Text> : <div>{row.lastLoginAt || '未记录'}<div><Typography.Text type="secondary">{row.firstLoginAt || '未记录'}</Typography.Text></div></div>
                 ) },
-                { title: history ? '说明' : '操作', width: 175, fixed: history ? undefined : 'right', render: (_, row) =>
-                  history || !row.customerId || (!row.isCourseAdmin && !row.canGrant) ?
-                    <Typography.Text type="secondary">{row.reason || labels[1]}</Typography.Text> :
-                    <Button size="small" danger={row.isCourseAdmin} disabled={busy} loading={checking === row.customerId} onClick={() => void review(row)}>
-                      {row.isCourseAdmin ? '取消管理员' : '设为小程序管理员'}
-                    </Button> }
+                { title: '操作', width: 175, fixed: 'right', render: (_, row) => {
+                  if (!row.customerId || (!row.isCourseAdmin && !row.canGrant)) {
+                    return row.verification === 'pending'
+                      ? <Button size="small" disabled={busy} onClick={() => explainVerification(row)}>设置前核验</Button>
+                      : <Typography.Text type="secondary">{row.reason || '微信关联待核实'}</Typography.Text>;
+                  }
+                  return <Button size="small" danger={row.isCourseAdmin} disabled={busy} loading={checking === row.customerId} onClick={() => void review(row)}>
+                    {row.isCourseAdmin ? '取消管理员' : '设为小程序管理员'}
+                  </Button>;
+                } }
               ]} />}
         </Space>
       </Card>

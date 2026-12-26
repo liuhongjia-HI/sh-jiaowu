@@ -27,7 +27,7 @@ func customerResponse(c *gin.Context, v any, err error) {
 }
 func (h *LearningHandler) CustomerSearch(c *gin.Context) {
 	var req learning.CustomerSearch
-	if c.ShouldBindJSON(&req) != nil || len(req.Keyword) > 256 || req.Page < 0 || req.Page > 1000000 || req.PageSize < 0 || req.PageSize > 100 || (req.Source != "" && req.Source != "registered" && req.Source != "history") {
+	if c.ShouldBindJSON(&req) != nil || len(req.Keyword) > 256 || req.Page < 0 || req.Page > 1000000 || req.PageSize < 0 || req.PageSize > 100 || (req.Source != "" && req.Source != "all" && req.Source != "registered" && req.Source != "history") {
 		BadRequest(c, "查询参数无效")
 		return
 	}

@@ -294,3 +294,46 @@ func TestCustomerUnchangedInactiveFamilyDoesNotInvalidate(t *testing.T) {
 		t.Fatal("restoring/removing the last relation must invalidate the previous grant")
 	}
 }
+
+func TestCustomerDefaultIncludesHistoryWithoutGranting(t *testing.T) {
+	s := customerTestStore(t, "", "18888881111", "local")
+	s.guardians = []learning.Guardian{{ID: "g1", OpenID: "A", Phone: "18888881111", AccountStatus: "正常", Nickname: "小禾家长"}}
+	s.guardianStudents = []learning.GuardianStudent{{GuardianID: "g1", StudentID: "s1", Status: learning.GuardianStudentActive}}
+	s.students = []learning.Student{{ID: "s1", Name: "小禾", Phone: "18888881111", AccountStatus: "正常"}}
+	s.users = append(s.users, learning.User{ID: "u1", OpenID: "A", StudentID: "s1", Phone: "18888881111", AccountStatus: "正常", Roles: []learning.Role{learning.RoleStudent}}, learning.User{OpenID: "a"}, learning.User{OpenID: "demo-ignore"})
+	search := func(q learning.CustomerSearch, count int) []learning.Customer {
+		t.Helper()
+		r, e := s.SearchCustomers(q)
+		if e != nil || r.Total != count {
+			t.Fatalf("source=%q count=%d want=%d err=%v", q.Source, r.Total, count, e)
+		}
+		return r.Items
+	}
+	initial := search(learning.CustomerSearch{}, 2)
+	if initial[0].Nickname != "小禾家长" || initial[0].CanGrant || initial[0].CustomerID != "" || initial[0].LastLoginAt != "" || initial[0].Verification != "pending" {
+		t.Fatal("historical row incorrectly identified")
+	}
+	search(learning.CustomerSearch{Source: "registered"}, 0)
+	search(learning.CustomerSearch{Source: "all", Keyword: "1111", Verification: "pending"}, 1)
+	search(learning.CustomerSearch{Identity: "admin"}, 0)
+	if len(s.localCustomers) != 0 {
+		t.Fatal("viewing history wrote customer data")
+	}
+	p, err := s.LoginWithWechatCode(learning.WechatLoginRequest{Code: "real"})
+	if err == nil || p.CustomerID != "" {
+		t.Fatal("unexpected login")
+	}
+	s.wechatSessionResolver = func(string) (string, string, error) { return "A", "", nil }
+	p, err = s.LoginWithWechatCode(learning.WechatLoginRequest{Code: "login"})
+	if err != nil || p.CustomerID == "" {
+		t.Fatal(err)
+	}
+	first := search(learning.CustomerSearch{Source: "all", PageSize: 1}, 2)
+	second := search(learning.CustomerSearch{Page: 2, PageSize: 1}, 2)
+	if len(first) != 1 || len(second) != 1 || first[0].CustomerID != p.CustomerID || first[0].CanGrant || second[0].CustomerID != "" {
+		t.Fatal("invalid merged pagination or unverified login granted access")
+	}
+	search(learning.CustomerSearch{Source: "history"}, 1)
+	search(learning.CustomerSearch{Source: "registered"}, 1)
+	search(learning.CustomerSearch{Keyword: "小禾"}, 1)
+}
