@@ -4,6 +4,7 @@
     "pages/parent-onboarding/index",
     "pages/starline-intro/index",
     "pages/study/index",
+    "pages/demo/index",
     "pages/study-detail/index",
     "pages/material-preview/index",
     "pages/tasks/index",

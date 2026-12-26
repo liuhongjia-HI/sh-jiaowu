@@ -1054,3 +1054,8 @@
   color: #3a3b40;
   font-size: 20rpx;
 }
+
+.customer-panel { margin: 12rpx 0; padding: 0 24rpx; border-radius: 24rpx; background: white; }
+.customer-copy { display: flex; justify-content: space-between; align-items: center; gap: 20rpx; min-height: 84rpx; color: #575961; font-size: 24rpx; word-break: break-all; }
+.customer-action, .customer-verify { flex: none; color: #bd4319; font-weight: 650; }
+.customer-verify { background: #fff3e9; font-size: 26rpx; line-height: 80rpx; margin-bottom: 14rpx; }

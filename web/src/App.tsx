@@ -1,5 +1,6 @@
 import {
   BookOutlined,
+  ContactsOutlined,
   PictureOutlined,
   DashboardOutlined,
   DownOutlined,
@@ -45,6 +46,7 @@ const AdminStaff = lazy(() => import('./pages/AdminStaff'));
 const TeacherLibrary = lazy(() => import('./pages/TeacherLibrary'));
 const TeachingPlans = lazy(() => import('./pages/TeachingPlans'));
 const Teachers = lazy(() => import('./pages/Teachers'));
+const Customers = lazy(() => import('./pages/Customers'));
 const Students = lazy(() => import('./pages/Students'));
 const Scheduling = lazy(() => import('./pages/scheduling/SchedulingPage'));
 const Commercial = lazy(() => import('./pages/Commercial'));
@@ -83,6 +85,7 @@ const navItems: NavNode[] = [
     label: '学生与老师',
     children: [
       { key: '/students', icon: <TeamOutlined />, label: '学生管理', roles: ['teacher', 'ops_staff', 'campus_admin', 'super_admin'] },
+      { key: '/customers', icon: <ContactsOutlined />, label: '客户管理', roles: ['super_admin'] },
       { key: '/teachers', icon: <UserSwitchOutlined />, label: '老师管理', roles: ['campus_admin', 'super_admin'] },
       { key: '/packages', icon: <BookOutlined />, label: '课程方案', roles: ['teacher', 'ops_staff', 'campus_admin', 'super_admin'] }
     ]
@@ -450,6 +453,7 @@ function Shell({ user }: { user: CurrentUser }) {
               <Route path="/admin-staff" element={<GuardedRoute user={user} roles={['super_admin']}><AdminStaff /></GuardedRoute>} />
               <Route path="/teachers" element={<GuardedRoute user={user} roles={['campus_admin', 'super_admin']}><Teachers /></GuardedRoute>} />
               <Route path="/students" element={<GuardedRoute user={user} roles={['teacher', 'ops_staff', 'campus_admin', 'super_admin']}><Students user={user} /></GuardedRoute>} />
+              <Route path="/customers" element={<GuardedRoute user={user} roles={['super_admin']}><Customers /></GuardedRoute>} />
               <Route path="/content" element={<GuardedRoute user={user} roles={['teacher', 'ops_staff', 'campus_admin', 'super_admin']}><ContentPage user={user} /></GuardedRoute>} />
               <Route path="/scheduling" element={<GuardedRoute user={user} roles={['teacher', 'ops_staff', 'campus_admin', 'super_admin']}><Scheduling user={user} /></GuardedRoute>} />
               <Route path="/questions" element={<GuardedRoute user={user} roles={['teacher', 'ops_staff', 'campus_admin', 'super_admin']}><QuestionsPage user={user} /></GuardedRoute>} />

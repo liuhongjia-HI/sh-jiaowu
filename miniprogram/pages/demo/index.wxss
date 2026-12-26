@@ -1,0 +1,14 @@
+@import "../answer/index.wxss";
+page { background: #f7f7f8; }
+.demo-bar, .demo-item, .pager { display: flex; justify-content: space-between; gap: 22rpx; align-items: center; }
+.demo-bar { position: sticky; top: 0; z-index: 24; background: #fff1e9; color: #963810; padding: 0 32rpx; font-size: 29rpx; font-weight: 700; }
+.demo-leave { padding: 24rpx 0; font-size: 26rpx; }
+.secure-section { padding-bottom: calc(60rpx + env(safe-area-inset-bottom)); }
+.lesson { font-weight: 700; font-size: 29rpx; margin-bottom: 16rpx; }
+.demo-item { padding: 24rpx 0; border-top: 1rpx solid #ededf0; font-size: 27rpx; line-height: 1.4; word-break: break-word; }
+.demo-open, .feedback { color: #ac4019; font-weight: 700; flex: none; }
+.feedback { margin-top: 20rpx; font-size: 27rpx; }
+.preview-image { width: 100%; }
+.pager { margin: 16rpx 0; font-size: 26rpx; }
+.pager button { margin: 0; font-size: 26rpx; line-height: 80rpx; background: white; }
+.button { margin: 18rpx 0; }

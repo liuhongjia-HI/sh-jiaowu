@@ -45,6 +45,7 @@ func (s *MemoryStore) useWechatAPIUnlocked(appID, secret string) {
 		return
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
+	s.miniAppID = appID
 	s.wechatSessionResolver = func(code string) (string, string, error) {
 		return wechatCode2Session(client, appID, secret, code)
 	}

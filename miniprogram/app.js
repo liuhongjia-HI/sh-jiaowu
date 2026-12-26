@@ -26,7 +26,13 @@ function resolveUseRealWechatLogin() {
 
 App({
   onLaunch() {},
-  onShow() { refreshNoticeBadge(); },
+  customerStatus: require("./utils/demo").customerStatus,
+  onShow() {
+    const pages = typeof getCurrentPages === "function" ? getCurrentPages() : [];
+    const current = pages[pages.length - 1];
+    if (current && (current.route === "pages/demo/index" || current.route === "pages/study/index")) return;
+    refreshNoticeBadge();
+  },
   ensureLogin(options = {}) {
     const cachedToken = wx.getStorageSync("starline_token");
     if (cachedToken && !options.force) {
@@ -53,6 +59,10 @@ App({
             header: { "content-type": "application/json" },
             success: (loginRes) => {
               const body = loginRes.data || {};
+              if (options.force && wx.getStorageSync("starline_token") !== cachedToken) {
+                reject(new Error("Account changed"));
+                return;
+              }
               if (body.code === 0 && body.data && body.data.token) {
                 wx.setStorageSync("starline_token", body.data.token);
                 if (body.data.user && body.data.user.studentId) {

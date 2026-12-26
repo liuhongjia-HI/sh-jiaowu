@@ -22,6 +22,18 @@ func persistentMutation[T any](s *MemoryStore, change func(*MemoryStore) (T, err
 			return zero, err
 		}
 	}
+	if s.db == nil {
+		if err := s.invalidateCustomers(nil, work); err != nil {
+			var zero T
+			return zero, err
+		}
+		if work.customerWrite != nil {
+			if err := work.customerWrite(nil); err != nil {
+				var zero T
+				return zero, err
+			}
+		}
+	}
 	s.publishMutation(work)
 	return result, nil
 }
@@ -38,6 +50,15 @@ func (s *MemoryStore) persistMutation(after *MemoryStore) error {
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
+	if err := s.invalidateCustomers(tx, after); err != nil {
+		return err
+	}
+	if after.customerWrite != nil {
+		if err := after.customerWrite(tx); err != nil {
+			return err
+		}
+	}
 	if err := persistStateDeltaTx(tx, s, after); err != nil {
 		_ = tx.Rollback()
 		return err
@@ -46,7 +67,7 @@ func (s *MemoryStore) persistMutation(after *MemoryStore) error {
 }
 
 func (s *MemoryStore) cloneForMutation() *MemoryStore {
-	work := &MemoryStore{
+	work := &MemoryStore{miniAppID: s.miniAppID, localCustomers: cloneMap(s.localCustomers),
 		wechatResolver:         s.wechatResolver,
 		wechatSessionResolver:  s.wechatSessionResolver,
 		phoneResolver:          s.phoneResolver,
@@ -213,6 +234,8 @@ func (s *MemoryStore) publishMutation(work *MemoryStore) {
 	s.materialDownloads = work.materialDownloads
 	s.reviews = work.reviews
 	s.notices = work.notices
+	s.miniAppID = work.miniAppID
+	s.localCustomers = work.localCustomers
 	s.logs = work.logs
 	s.settings = work.settings
 	s.subjects = work.subjects

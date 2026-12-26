@@ -1,3 +1,4 @@
+const { buildQuestions, answerInputs } = require("../../utils/questions");
 const { request } = require("../../utils/request");
 const { activateContentSecurity } = require("../../utils/content-security");
 
@@ -30,18 +31,7 @@ Page({
       pagePath: "pages/answer/index"
     });
     request(`/student/homework/${id}`).then((homework) => {
-      const questions = (homework.questions || []).map((question, index) => ({
-        ...question,
-        index: index + 1,
-        options: ((question.type === "judge" && (!question.options || question.options.length === 0)) ? ["正确", "错误"] : (question.options || [])).map((text, optionIndex) => ({
-          value: text,
-          label: `${letter(optionIndex)}. ${question.type === "judge" ? ({ "正确": "True", "错误": "False" }[text] || text) : text}`,
-          className: ""
-        })),
-        choice: "",
-        choices: [],
-        text: ""
-      }));
+      const questions = buildQuestions(homework);
       const watermarkText = homework.watermarkText || "Loading watermark";
       this.setData({
         taskTitle: `${homework.assessmentType === "mock_exam" ? "Mock Exam · " : "Exercise · "}${homework.title || "Exercises"}`,
@@ -124,37 +114,7 @@ Page({
       })
       .catch(() => {});
   },
-  chooseOption(event) {
-    const qindex = Number(event.currentTarget.dataset.qindex);
-    const value = event.currentTarget.dataset.value;
-    const questions = this.data.questions.map((question, index) => {
-      if (index !== qindex) {
-        return question;
-      }
-      if (question.type === "multiple") {
-        const current = question.choices || [];
-        const choices = current.includes(value) ? current.filter((item) => item !== value) : current.concat(value);
-        return {
-          ...question,
-          choices,
-          options: question.options.map((option) => ({ ...option, className: choices.includes(option.value) ? "active" : "" }))
-        };
-      }
-      return {
-        ...question,
-        choice: value,
-        options: question.options.map((option) => ({ ...option, className: option.value === value ? "active" : "" }))
-      };
-    });
-    this.setData({ questions });
-  },
-  changeAnswer(event) {
-    const qindex = Number(event.currentTarget.dataset.qindex);
-    const questions = this.data.questions.map((question, index) =>
-      index === qindex ? { ...question, text: event.detail.value } : question
-    );
-    this.setData({ questions });
-  },
+  ...answerInputs,
   saveDraft() {
     if (!this.data.homeworkId) {
       wx.showToast({ title: "Question information missing", icon: "none" });
@@ -208,10 +168,6 @@ Page({
       });
   }
 });
-
-function letter(index) {
-  return String.fromCharCode(65 + index);
-}
 
 function draftKey(homeworkId) {
   return `starline_homework_draft_${homeworkId}`;

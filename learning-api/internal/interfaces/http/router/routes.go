@@ -252,6 +252,17 @@ func registerSystemRoutes(api *gin.RouterGroup, service *learningapp.Service, to
 
 func registerSuperRoutes(api *gin.RouterGroup, service *learningapp.Service, tokens *auth.TokenManager, h *handler.LearningHandler) {
 	g := protected(api, service, tokens, learning.RoleSuperAdmin)
+	customers := g.Group("/customers", func(c *gin.Context) {
+		p, ok := middleware.CurrentPrincipal(c)
+		if !ok || p.AuthMethod != "password" {
+			c.AbortWithStatusJSON(403, gin.H{"code": 403, "message": "请使用后台超级管理员登录", "data": nil})
+			return
+		}
+		c.Next()
+	})
+	customers.POST("/search", h.CustomerSearch)
+	customers.GET("/:id", h.CustomerDetail)
+	customers.PUT("/:id/course-admin", h.SetCourseAdmin)
 	g.GET("/admin-staff", h.AdminStaff)
 	g.POST("/admin-staff", h.CreateAdminStaff)
 	g.PUT("/admin-staff/:id", h.UpdateAdminStaff)
@@ -260,6 +271,9 @@ func registerSuperRoutes(api *gin.RouterGroup, service *learningapp.Service, tok
 
 func registerStudentRoutes(api *gin.RouterGroup, service *learningapp.Service, tokens *auth.TokenManager, h *handler.LearningHandler) {
 	g := api.Group("/student", middleware.AuthRequired(tokens, service, learning.RoleStudent))
+	g.GET("/demo/status", h.DemoStatus)
+	g.POST("/demo/verify", h.VerifyCustomer)
+	h.RegisterDemoContent(g.Group("/demo"))
 	g.GET("/home", h.StudentHome)
 	g.POST("/material-downloads/selection", h.MaterialDownloadSelection)
 	g.POST("/material-downloads", h.CreateMaterialDownload)

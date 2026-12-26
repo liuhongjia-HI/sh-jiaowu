@@ -162,6 +162,7 @@ func (s *MemoryStore) switchStudentAccountUnlocked(principal learning.Principal,
 	//     不会重新登录），但"同一个家长手机号"本身就是关系建立时用的同一个
 	//     依据，安全边界没有被放宽：换不到别人家的孩子。
 	authorized := principal.GuardianID != "" && s.guardianStudentActive(principal.GuardianID, studentID)
+	directLink := authorized
 	if !authorized {
 		current, currentOK := s.findStudent(principal.StudentID)
 		authorized = currentOK && strings.TrimSpace(current.Phone) != "" && phoneSame(current.Phone, student.Phone)
@@ -182,6 +183,9 @@ func (s *MemoryStore) switchStudentAccountUnlocked(principal learning.Principal,
 	next := principalFromUser(user)
 	next.AuthMethod = principal.AuthMethod
 	next.GuardianID = guardianID
+	if directLink && s.guardianStudentActive(guardianID, principal.StudentID) {
+		next.CustomerID = principal.CustomerID
+	}
 	// 记一下"最近查看"，只影响下次静默登录（不带手机号，只带 openID）默认恢复
 	// 显示哪个孩子，不参与任何权限判断——真正的权限判断始终是上面那两条。
 	for i := range s.guardians {

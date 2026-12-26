@@ -50,6 +50,10 @@ function doRequest(app, path, options = {}) {
           return;
         }
         finishLoading();
+        if (options.managedAuth) {
+          reject(Object.assign(new Error(body.message || "Request failed"), { statusCode: res.statusCode >= 400 ? res.statusCode : body.code }));
+          return;
+        }
         if (res.statusCode === 401 || body.code === 401) {
           if (!shouldEnsureAuth(path, options)) {
             reject(new Error(body.message || "Request failed"));
@@ -66,6 +70,7 @@ function doRequest(app, path, options = {}) {
         finishLoading();
         const error = new Error("Connection failed. Check your network and try again.");
         error.cause = err;
+        if (options.managedAuth) return reject(error);
         error.userNotified = true;
         wx.showToast({ title: error.message, icon: "none" });
         reject(error);
@@ -88,7 +93,7 @@ function ensureRequestAuth(app, path, options = {}) {
 }
 
 function shouldEnsureAuth(path, options = {}) {
-  return !options.skipAuth && path.indexOf("/auth/") !== 0 && path.indexOf("/student") === 0;
+  return !options.skipAuth && !options.managedAuth && path.indexOf("/auth/") !== 0 && path.indexOf("/student") === 0;
 }
 
 function handleUnauthorized(message) {

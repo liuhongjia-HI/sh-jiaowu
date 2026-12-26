@@ -111,6 +111,9 @@ func AuthRequired(tokens *auth.TokenManager, resolver PrincipalResolver, roles .
 			principal.GuardianID = tokenPrincipal.GuardianID
 		}
 		principal.AuthMethod = tokenPrincipal.AuthMethod
+		if principal.AuthMethod == "wechat" && principal.GuardianID != "" {
+			principal.CustomerID = tokenPrincipal.CustomerID
+		}
 		if len(allowed) > 0 && !hasAnyRole(principal.Roles, allowed) {
 			log.Printf("event=auth_denied path=%s status=403 reason=role_mismatch user_id=%s student_id=%s roles=%v required_roles=%v token_sha256=%s", c.Request.URL.Path, principal.UserID, principal.StudentID, principal.Roles, roles, tokenFingerprint(token))
 			c.AbortWithStatusJSON(403, gin.H{"code": 403, "message": "没有权限访问该功能", "data": nil})

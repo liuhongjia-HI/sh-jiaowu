@@ -31,6 +31,7 @@ type User struct {
 }
 
 type Principal struct {
+	CustomerID string `json:"customerId,omitempty"`
 	UserID     string `json:"userId"`
 	Name       string `json:"name"`
 	Phone      string `json:"phone,omitempty"`
@@ -77,12 +78,13 @@ type StudentAccountAddRequest struct {
 	SchoolName string `json:"schoolName"`
 }
 type WechatLoginRequest struct {
-	Code        string `json:"code"`
-	Phone       string `json:"phone"`
-	PhoneCode   string `json:"phoneCode"`
-	StudentName string `json:"studentName"`
-	SchoolName  string `json:"schoolName"`
-	Grade       string `json:"grade"`
+	SignCustomerSession func(Principal) error `json:"-"`
+	Code                string                `json:"code"`
+	Phone               string                `json:"phone"`
+	PhoneCode           string                `json:"phoneCode"`
+	StudentName         string                `json:"studentName"`
+	SchoolName          string                `json:"schoolName"`
+	Grade               string                `json:"grade"`
 	// SelectedStudentID 用于多子女场景的二次提交：手机号命中多个学生档案时，
 	// 后端先返回 StudentSelectionRequiredError 里的候选列表，小程序弹选择框，
 	// 家长选中后带着这个字段重新提交同一个登录请求完成绑定/登录。

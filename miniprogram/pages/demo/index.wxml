@@ -1,0 +1,66 @@
+<view class="demo-bar">
+  <text>Course demo</text>
+  <view class="demo-leave" bindtap="backToLearning" role="button">My learning ›</view>
+</view>
+<view class="section secure-section">
+  <view wx:if="{{loading}}" class="security-notice">Loading...</view>
+  <view wx:elif="{{error}}" class="card">
+    <view class="security-notice">{{error}}</view>
+    <button class="button" bindtap="reload">Try again</button>
+  </view>
+  <view wx:elif="{{recording}}" class="security-notice">Stop recording to view this content.</view>
+  <block wx:else>
+    <view class="section-title">{{title}}</view>
+    <view wx:if="{{notice}}" class="security-notice">{{notice}}</view>
+    <block wx:if="{{type === 'course'}}">
+      <view wx:if="{{!sections.length}}" class="security-notice">Preparing</view>
+      <view wx:for="{{sections}}" wx:key="index" wx:for-item="section" class="card">
+        <view class="lesson">{{section.title}}</view>
+        <view wx:if="{{!section.items.length}}" class="sub">Preparing</view>
+        <view class="demo-item" wx:for="{{section.items}}" wx:key="key" data-id="{{item.id}}" data-type="{{item.type}}" bindtap="openContent">
+          <text>{{item.tag}} {{item.title}}</text>
+          <text class="demo-open">{{item.type === 'homework' ? 'Try' : 'Open'}} ›</text>
+        </view>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="global-watermark-layer" aria-hidden="true">
+        <view wx:for="{{watermark}}" wx:key="index" class="global-watermark">{{item}}</view>
+      </view>
+      <view wx:if="{{type === 'materials'}}" class="demo-preview">
+        <view wx:if="{{previewError}}" class="card">
+          <view class="security-notice">{{previewError}}</view>
+          <button class="button" bindtap="reload">Retry preview</button>
+        </view>
+        <view wx:if="{{imageLoading}}" class="sub">Preparing preview...</view>
+        <image wx:if="{{image}}" class="preview-image" src="{{image}}" mode="widthFix" />
+        <view wx:if="{{pageCount > 1}}" class="pager">
+          <button disabled="{{imageLoading || page <= 1}}" data-delta="-1" bindtap="turnPage">Previous</button>
+          <text>{{page}} / {{pageCount}}</text>
+          <button disabled="{{imageLoading || page >= pageCount}}" data-delta="1" bindtap="turnPage">Next</button>
+        </view>
+        <button class="button" bindtap="openFile" data-action="preview" disabled="{{downloading}}">Open PDF</button>
+      </view>
+      <button wx:if="{{downloadable}}" class="button light" bindtap="openFile" data-action="download" loading="{{downloading}}" disabled="{{downloading}}">Download this file</button>
+      <block wx:if="{{type === 'homework'}}">
+        <view class="security-notice">Practice only. Your answers will not be sent to a teacher.</view>
+        <view wx:if="{{results}}" class="card">
+          <view class="title">Results</view>
+          <view wx:if="{{results.objectiveCount}}">{{results.correctCount}} of {{results.objectiveCount}} correct</view>
+          <view wx:if="{{results.subjectiveCount}}" class="sub">{{results.subjectiveCount}} written responses not graded</view>
+        </view>
+        <view wx:for="{{questions}}" wx:key="id" wx:for-item="question" wx:for-index="qindex" class="card">
+          <view class="badge">{{question.index}} · {{question.type === 'multiple' ? 'Select all that apply' : 'Question'}}</view>
+          <rich-text class="question-stem" nodes="{{question.stem}}"></rich-text>
+          <block wx:if="{{question.options.length}}">
+            <view wx:for="{{question.options}}" wx:key="value" wx:for-item="option" class="option {{option.className}}" data-qindex="{{qindex}}" data-value="{{option.value}}" bindtap="chooseOption">{{option.label}}</view>
+          </block>
+          <textarea wx:else disabled="{{saving || !!results}}" value="{{question.text}}" maxlength="-1" placeholder="Enter your answer" data-qindex="{{qindex}}" bindinput="changeAnswer" />
+          <view wx:if="{{results}}" class="feedback">{{question.feedback}}</view>
+        </view>
+        <button wx:if="{{questions.length && !results}}" class="button" bindtap="checkAnswers" loading="{{saving}}" disabled="{{saving}}">Check answers</button>
+        <view wx:if="{{!questions.length && !downloadable}}" class="card">No questions available.</view>
+      </block>
+    </block>
+  </block>
+</view>

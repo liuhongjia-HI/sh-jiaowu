@@ -3,8 +3,13 @@ const { request } = require("../../utils/request");
 const { subjectEmoji, subjectsMatchName } = require("../../utils/subject");
 const { gradeLabel } = require("../../utils/grade");
 
+const demo = require("../../utils/demo");
+
 Page({
   data: {
+    canDemo: false,
+    demoMode: false,
+    demoGroups: [],
     loading: true,
     error: "",
     emptyMessage: "Unlocked courses will appear here.",
@@ -41,7 +46,6 @@ Page({
     };
   },
   onShow() {
-    refreshNoticeBadge();
     if (!hasStudentToken()) {
       if (!this.data.loginPrompted) {
         this.promptLogin();
@@ -80,11 +84,127 @@ Page({
       }
     });
   },
+  onHide() {
+    this.loadRevision = (this.loadRevision || 0) + 1;
+    this.demoOptions = [];
+    this.customerId = "";
+    this.currentScope = null;
+    this.wasDemo = this.data.demoMode;
+    this.setData({ loading: false, demoMode: false, canDemo: false, demoSelection: null, demoGroups: [] });
+  },
   loadStudy() {
+    const revision = this.loadRevision = (this.loadRevision || 0) + 1;
+    const app = typeof getApp === "function" && getApp();
+    this.setData({ loading: true, error: "", demoMode: false, canDemo: false, demoGroups: [], demoSelection: null });
+    if (!app || !app.customerStatus) return this.loadLearning(revision);
+    const restoreLearning = app.globalData.restoreLearning;
+    app.globalData.restoreLearning = false;
+    app.customerStatus().then((status) => {
+      if (revision !== this.loadRevision) return;
+      const allowed = !!(status.canDemo && status.customerId);
+      if (!allowed && this.wasDemo && !restoreLearning) wx.showToast({ title: "Demo access ended. Back to My learning.", icon: "none" });
+      this.wasDemo = false;
+      this.customerId = allowed ? status.customerId : "";
+      this.setData({ canDemo: allowed });
+      if (allowed && !restoreLearning && (wx.getStorageSync(demo.preferenceKey(this.customerId)) || {}).learning !== true) {
+        return this.loadDemo(revision);
+      }
+      this.loadLearning(revision);
+    }).catch(() => {
+      if (revision === this.loadRevision) this.loadLearning(revision);
+    });
+  },
+  changeMode(event) {
+    if (!this.data.canDemo) return;
+    const learning = event.currentTarget.dataset.mode === "learning";
+    if (learning === !this.data.demoMode) return;
+    const key = demo.preferenceKey(this.customerId);
+    wx.setStorageSync(key, { ...wx.getStorageSync(key), learning });
+    this.loadStudy();
+  },
+  loadDemo(revision) {
+    if (wx.hideShareMenu) wx.hideShareMenu();
+    this.setData({ demoMode: true, demoSelection: null, demoGroups: [], loading: true, error: "" });
+    demo.call("/options").then((data) => {
+      if (revision !== this.loadRevision) return;
+      this.demoOptions = data.options || [];
+      this.currentScope = data.current || {};
+      this.chooseScope((wx.getStorageSync(demo.preferenceKey(this.customerId)) || {}).scope);
+    }).catch((error) => this.demoError(error, revision));
+  },
+  changeScopePicker(event) {
+    const selection = this.data.demoSelection;
+    if (!selection) return;
+    const key = event.currentTarget.dataset.key;
+    const index = Number(event.detail.value);
+    const scope = { ...selection.scope };
+    if (key === "grade") scope.grade = selection.grades[index];
+    if (key === "term") [scope.semester, scope.phase] = selection.terms[index].split(" ");
+    if (key === "level") scope.level = selection.levels[index];
+    this.chooseScope(scope);
+  },
+  chooseAlternative() {
+    this.chooseScope(this.data.demoSelection.alternative);
+  },
+  chooseScope(desired) {
+    const revision = ++this.loadRevision;
+    const selection = demo.selection(this.demoOptions, desired, this.currentScope);
+    this.setData({ demoSelection: selection, demoGroups: [], loading: !!selection, error: "", preparing: !selection });
+    if (!selection) return;
+    const { scope } = selection;
+    demo.call("/study" + demo.query(scope)).then(({ courses }) => {
+      if (revision !== this.loadRevision) return;
+      wx.setStorageSync(demo.preferenceKey(this.customerId), { scope, learning: false });
+      const groups = [];
+      for (const item of courses || []) {
+        const [course] = decorateCourses([item], []);
+        course.demo = true;
+        course.displayMeta = [gradeLabel(scope.grade), scope.semester, scope.phase, scope.level].join(" · ");
+        course.canOpen = !!(item.canOpen && course.entryCourseId);
+        course.isLocked = !course.canOpen;
+        let group = groups.find((g) => g.subject === item.subject);
+        if (!group) {
+          group = { subject: item.subject, title: item.displayName || item.subject, courses: [], expanded: false };
+          groups.push(group);
+        }
+        group.courses.push(course);
+      }
+      for (const group of groups) {
+        if (group.courses.length > 1) group.courses.forEach((course) => { course.displayName = course.name || course.displayName; });
+      }
+      this.setData({ loading: false, demoGroups: groups, preparing: !groups.some((g) => g.courses.some((c) => c.canOpen)) });
+    }).catch((error) => this.demoError(error, revision));
+  },
+  expandDemo(event) {
+    const subject = event.currentTarget.dataset.subject;
+    this.setData({ demoGroups: this.data.demoGroups.map((group) => group.subject === subject ? { ...group, expanded: !group.expanded } : group) });
+  },
+  openDemo(event) {
+    const courseId = event.currentTarget.dataset.id;
+    if (!this.data.demoMode || !this.data.demoGroups.some((g) => g.courses.some((c) => c.canOpen && c.entryCourseId === courseId))) return;
+    wx.navigateTo({ url: "/pages/demo/index" + demo.query({ courseId }) });
+  },
+  demoError(error, revision) {
+    if (revision !== this.loadRevision) return;
+    if (error.statusCode === 403 || error.statusCode === 401) {
+      this.setData({ demoMode: false, canDemo: false, demoSelection: null, demoGroups: [] });
+      this.customerId = "";
+      wx.showToast({ title: error.statusCode === 401 ? "Session expired. Checking sign-in." : "Demo access ended. Back to My learning.", icon: "none" });
+      getApp().customerStatus().catch(() => {}).then(() => {
+        if (revision === this.loadRevision) this.loadLearning(revision);
+      });
+      return;
+    }
+    this.setData({ loading: false, error: "Could not load these courses. Please try again." });
+  },
+  loadLearning(revision) {
+    refreshNoticeBadge();
+    if (wx.showShareMenu) wx.showShareMenu();
     this.setData({ loading: true, error: "" });
     const studyOptions = { header: { "X-Starline-Study-History": "1" } };
     Promise.all([request("/student/study", studyOptions), request("/student/favorites").catch(() => [])])
       .then(([data, favorites]) => {
+        if (revision !== this.loadRevision) return;
         const courses = Array.isArray(data) ? data : (data.courses || []);
         const historyCourses = Array.isArray(data) ? [] : (data.historyCourses || []);
         const subjects = Array.isArray(data) ? [] : (data.subjects || []);
@@ -105,7 +225,7 @@ Page({
           loading: false
         }, () => this.applyFilters());
       })
-      .catch((error) => this.setData({
+      .catch((error) => revision === this.loadRevision && this.setData({
         error: error.message || "Failed to load",
         emptyMessage: error.message || "Unlocked courses will appear here.",
         hasOpenedPackage: false,

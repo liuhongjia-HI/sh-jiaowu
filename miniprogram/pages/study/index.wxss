@@ -405,3 +405,17 @@
   color: #ff5a1f;
   font-weight: 800;
 }
+
+.demo-mode {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  border-radius: 44rpx;
+}
+.demo-mode .study-scope-item { flex: 1; border-radius: 40rpx; text-align: center; font-size: 27rpx; line-height: 56rpx; }
+.demo-mode .active { color: #b03d16; }
+.demo-pickers { display: flex; gap: 10rpx; margin-top: 22rpx; }
+.demo-pickers picker { flex: 1; border-radius: 16rpx; background: white; text-align: center; font-size: 25rpx; font-weight: 650; line-height: 82rpx; }
+.demo-pickers picker:nth-child(2) { flex: 1.25; }
+.demo-group { padding: 24rpx; background: white; font-weight: 650; font-size: 28rpx; border-radius: 16rpx; }

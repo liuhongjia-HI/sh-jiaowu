@@ -27,6 +27,10 @@ var (
 )
 
 type MemoryStore struct {
+	miniAppID      string
+	customerWrite  func(*sql.Tx) error
+	localCustomers map[string]customer
+
 	businessNoticeEvents      []learning.BusinessNoticeEvent
 	businessNoticeTasks       []learning.BusinessNoticeTask
 	businessNoticeReceipts    []learning.OfficialDeliveryReceipt

@@ -4,6 +4,35 @@
     <view class="study-heading-sub">Courses, materials, and exercises</view>
   </view>
 
+  <view wx:if="{{canDemo}}" class="study-scope demo-mode">
+    <view class="study-scope-item {{demoMode ? 'active' : ''}}" data-mode="demo" bindtap="changeMode">Course demo</view>
+    <view class="study-scope-item {{!demoMode ? 'active' : ''}}" data-mode="learning" bindtap="changeMode">My learning</view>
+  </view>
+  <block wx:if="{{demoMode}}">
+    <view wx:if="{{demoSelection}}" class="demo-pickers">
+      <picker range="{{demoSelection.gradeNames}}" value="{{demoSelection.gradeIndex}}" data-key="grade" bindchange="changeScopePicker"><view>{{demoSelection.gradeNames[demoSelection.gradeIndex]}} ▾</view></picker>
+      <picker range="{{demoSelection.terms}}" value="{{demoSelection.termIndex}}" data-key="term" bindchange="changeScopePicker"><view>Term {{demoSelection.scope.semester}} {{demoSelection.scope.phase}} ▾</view></picker>
+      <picker range="{{demoSelection.levels}}" value="{{demoSelection.levelIndex}}" data-key="level" bindchange="changeScopePicker"><view>Class {{demoSelection.scope.level}} ▾</view></picker>
+    </view>
+    <view wx:if="{{loading}}" class="study-state">Loading courses...</view>
+    <view wx:elif="{{error}}" class="study-empty">{{error}}<button class="button" bindtap="loadStudy">Try again</button></view>
+    <view wx:elif="{{preparing}}" class="study-empty">
+      <view class="study-empty-title">Preparing</view>
+      <view class="study-empty-sub">No published content for this selection.</view>
+      <button wx:if="{{demoSelection.alternative}}" class="button" bindtap="chooseAlternative">View {{demoSelection.alternative.label}}</button>
+    </view>
+    <view class="study-section course-list">
+      <block wx:for="{{demoGroups}}" wx:for-item="group" wx:for-index="groupIndex" wx:key="subject">
+        <view wx:if="{{group.courses.length > 1}}" class="demo-group" bindtap="expandDemo" data-subject="{{group.subject}}">{{group.title}} · {{group.courses.length}} courses {{group.expanded ? '▴' : '▾'}}</view>
+        <block wx:if="{{group.courses.length === 1 || group.expanded}}">
+          <view wx:for="{{group.courses}}" wx:key="id" class="course-card-hit-area" bindtap="openDemo" data-id="{{item.entryCourseId}}">
+            <template is="course-card" data="{{item: item, index: groupIndex}}" />
+          </view>
+        </block>
+      </block>
+    </view>
+  </block>
+  <block wx:else>
   <view wx:if="{{!loading && !authRequired && !error && historyCourses.length}}" class="study-scope">
     <view class="study-scope-item {{courseScope === 'current' ? 'active' : ''}}" data-scope="current" bindtap="changeScope">Current</view>
     <view class="study-scope-item {{courseScope === 'history' ? 'active' : ''}}" data-scope="history" bindtap="changeScope">History ({{historyCourses.length}})</view>
@@ -67,6 +96,7 @@
     <view class="study-section-title">Materials</view>
     <view class="study-section-link">{{materials.length}} ready for you</view>
   </view>
+  </block>
 </view>
 
 <template name="course-card">
@@ -84,11 +114,11 @@
       <view class="course-meta">{{item.displayMeta}}</view>
       <view wx:if="{{item.newCourseText}}" class="course-new-time">{{item.newCourseText}}</view>
       <view class="course-code">{{item.materialNum || 0}} materials · {{item.homeworkNum || 0}} exercises</view>
-      <view wx:if="{{!item.isLocked}}" class="course-progress-row">
+      <view wx:if="{{!item.isLocked && !item.demo}}" class="course-progress-row">
         <text>{{item.progress}}% learned</text>
         <text>{{item.progress >= 100 ? "Completed" : "Continue"}}</text>
       </view>
-      <view wx:if="{{!item.isLocked}}" class="course-progress"><view class="course-progress-bar" style="width: {{item.progress}}%;"></view></view>
+      <view wx:if="{{!item.isLocked && !item.demo}}" class="course-progress"><view class="course-progress-bar" style="width: {{item.progress}}%;"></view></view>
       <view wx:if="{{item.canOpen}}" class="course-action">{{item.isPreview ? 'Try' : 'Start'}} <text class="course-action-arrow">›</text></view>
       <view wx:else class="course-action course-action-disabled">{{item.accessLabel || 'Preparing'}}</view>
     </view>

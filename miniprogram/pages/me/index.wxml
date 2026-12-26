@@ -33,6 +33,13 @@
       <view class="profile-arrow" bindtap="toggleProfileEdit">›</view>
     </view>
 
+    <view wx:if="{{customer.customerId}}" class="customer-panel">
+      <view class="customer-copy" bindtap="copyCustomerId" role="button">
+        <text>Customer ID · {{customer.customerId}}</text><text class="customer-action">Copy</text>
+      </view>
+      <button wx:if="{{customer.needsVerification}}" open-type="getPhoneNumber" bindgetphonenumber="verifyWechat" class="customer-verify" disabled="{{verifying || switchingStudentId}}" loading="{{verifying}}">Verify WeChat identity</button>
+    </view>
+
     <view wx:if="{{studentAccounts.length}}" class="student-switcher">
       <view class="student-switcher-label">Current Student</view>
       <view class="student-switcher-list">

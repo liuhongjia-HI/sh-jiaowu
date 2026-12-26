@@ -63,6 +63,15 @@ func (s *MemoryStore) connectDatabaseUnlocked(dsn string) error {
 		return err
 	}
 	if bootstrap {
+		var occupied bool
+		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM mini_program_customers)").Scan(&occupied); err != nil || occupied {
+			db.Close()
+			s.db = nil
+			if err != nil {
+				return err
+			}
+			return errors.New("refusing identity bootstrap with existing mini program customers")
+		}
 		if err := s.bootstrapPersistAll(); err != nil {
 			db.Close()
 			s.db = nil

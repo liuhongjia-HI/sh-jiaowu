@@ -364,6 +364,8 @@ func (s *MemoryStore) LoginWithWechatCode(req learning.WechatLoginRequest) (lear
 	s.mu.Lock()
 	wechatResolver := s.wechatResolver
 	wechatSessionResolver := s.wechatSessionResolver
+	appID := s.miniAppID
+	verifiedPhone := req.Phone == "" && req.PhoneCode != "" && s.phoneResolver != nil
 	phoneResolver := s.phoneResolver
 	s.mu.Unlock()
 	openID, unionID, err := resolveWechatSession(wechatResolver, wechatSessionResolver, req.Code)
@@ -378,6 +380,7 @@ func (s *MemoryStore) LoginWithWechatCode(req learning.WechatLoginRequest) (lear
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.watchLocalBindings()()
 	result1, err := s.loginWithWechatResolvedUnlocked(req, openID, wechatResolver != nil || wechatSessionResolver != nil)
 	if err == nil && unionID != "" && result1.GuardianID != "" {
 		for index := range s.guardians {
@@ -398,6 +401,13 @@ func (s *MemoryStore) LoginWithWechatCode(req learning.WechatLoginRequest) (lear
 				break
 			}
 		}
+	}
+	if err == nil && appID != "" && appID == s.miniAppID && wechatSessionResolver != nil {
+		phone := ""
+		if verifiedPhone {
+			phone = req.Phone
+		}
+		result1 = s.recordCustomerLogin(result1, openID, phone, req.SignCustomerSession)
 	}
 	return result1, err
 }
@@ -488,6 +498,7 @@ func (s *MemoryStore) RequestAdditionalStudent(principal learning.Principal, req
 func (s *MemoryStore) SwitchStudentAccount(principal learning.Principal, studentID string) (learning.Principal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.watchLocalBindings()()
 	return s.switchStudentAccountUnlocked(principal, studentID)
 }
 
@@ -811,6 +822,7 @@ func (s *MemoryStore) CreateStudent(operator string, principal learning.Principa
 func (s *MemoryStore) UpdateStudent(operator string, principal learning.Principal, id string, req learning.StudentUpsertRequest) (learning.Student, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.watchLocalBindings()()
 	result1, err := s.updateStudentUnlocked(operator, principal, id, req)
 	return result1, err
 }
@@ -842,6 +854,7 @@ func (s *MemoryStore) UpdateStudentProfile(operator string, principal learning.P
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.watchLocalBindings()()
 	result1, err := s.updateStudentProfileResolvedUnlocked(operator, principal, req, requiresBasicProfile, resolvedPhone)
 	return result1, err
 }
@@ -892,18 +905,21 @@ func (s *MemoryStore) RemindStudent(operator string, principal learning.Principa
 func (s *MemoryStore) CleanupTestStudents(operator string, principal learning.Principal) (learning.StudentCleanupResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.watchLocalBindings()()
 	return s.cleanupTestStudentsUnlocked(operator, principal)
 }
 
 func (s *MemoryStore) BatchDeleteStudents(operator string, principal learning.Principal, studentIDs []string) (learning.StudentCleanupResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.watchLocalBindings()()
 	return s.batchDeleteStudentsUnlocked(operator, principal, studentIDs)
 }
 
 func (s *MemoryStore) ImportStudents(operator string, principal learning.Principal, rows []learning.StudentUpsertRequest) (learning.StudentImportResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.watchLocalBindings()()
 	return s.importStudentsUnlocked(operator, principal, rows)
 }
 

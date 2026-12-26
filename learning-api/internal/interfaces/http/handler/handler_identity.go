@@ -31,6 +31,8 @@ func (h *LearningHandler) WechatLogin(c *gin.Context) {
 		Unauthorized(c, err.Error())
 		return
 	}
+	var token string
+	req.SignCustomerSession = func(p learning.Principal) error { var e error; token, e = h.tokens.Issue(p); return e }
 	principal, err := h.service.LoginWithWechatCode(req)
 	if err != nil {
 		var selectionErr *learning.StudentSelectionRequiredError
@@ -51,7 +53,9 @@ func (h *LearningHandler) WechatLogin(c *gin.Context) {
 	}
 	h.loginProtector.RegisterSuccess(key)
 	principal.AuthMethod = "wechat"
-	token, err := h.tokens.Issue(principal)
+	if principal.CustomerID == "" || token == "" {
+		token, err = h.tokens.Issue(principal)
+	}
 	if err != nil {
 		BadRequest(c, "login failed")
 		return

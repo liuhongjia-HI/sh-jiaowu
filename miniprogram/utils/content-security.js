@@ -87,7 +87,8 @@ function buildRecordingHandler(context, onRecordingChange) {
 
 function reportSecurityEvent(options = {}) {
   const context = normalizeContext(options);
-  return request("/student/security/events", {
+  const send = context.sendEvent || ((options) => request("/student/security/events", options));
+  return send({
     method: "POST",
     silent: true,
     data: {
@@ -146,6 +147,7 @@ function reportRecordingCapability(context, status) {
 
 function normalizeContext(options = {}) {
   return {
+    sendEvent: options.sendEvent,
     eventType: String(options.eventType || ""),
     targetType: String(options.targetType || ""),
     targetId: String(options.targetId || ""),
