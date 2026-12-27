@@ -40,19 +40,6 @@ async function customerStatus() {
   return promise;
 }
 
-function verify(phoneCode) {
-  const initial = token();
-  return new Promise((resolve, reject) => {
-    wx.login({
-      success({ code }) {
-        if (!code || initial !== token()) return reject(sessionError());
-        resolve(call("/verify", { method: "POST", data: { code, phoneCode } }));
-      },
-      fail: reject
-    });
-  });
-}
-
 const preferenceKey = (id) => "starline_demo_selection_" + id;
 const term = (item) => item.semester + " " + item.phase;
 const choices = (items, key) => [...new Set(items.map(key))];
@@ -82,4 +69,4 @@ function query(values) {
   return "?" + Object.keys(values).map((key) => key + "=" + encodeURIComponent(values[key])).join("&");
 }
 
-module.exports = { PREFIX, call, customerStatus, verify, selection, preferenceKey, query, token };
+module.exports = { PREFIX, call, customerStatus, selection, preferenceKey, query, token };
