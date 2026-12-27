@@ -1,3 +1,4 @@
+const studentPage = require("../../utils/student-page");
 const { request } = require("../../utils/request");
 const { activateContentSecurity } = require("../../utils/content-security");
 
@@ -14,7 +15,7 @@ const TAG_DEFINITIONS = [
 const DEFAULT_PAGE_TITLE = "Preview";
 const DEFAULT_LESSON_TITLE = "Lesson";
 
-Page({
+studentPage({
   data: {
     material: {},
     activeHomework: {},

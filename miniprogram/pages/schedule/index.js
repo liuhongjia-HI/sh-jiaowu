@@ -1,3 +1,4 @@
+const studentPage = require("../../utils/student-page");
 const { request } = require("../../utils/request");
 
 const weekOptions = [
@@ -10,7 +11,7 @@ const weekOptions = [
   { label: "Sun", value: 7 }
 ];
 
-Page({
+studentPage({
   data: {
     loading: true,
     loadError: "",

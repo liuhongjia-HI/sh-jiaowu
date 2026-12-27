@@ -1,12 +1,13 @@
+const studentPage = require("../../utils/student-page");
 const { refreshNoticeBadge } = require("../../utils/notice-badge");
-const { request } = require("../../utils/request");
+const { request, logout } = require("../../utils/request");
 const { subjectLabel } = require("../../utils/subject");
 const { gradeLabel } = require("../../utils/grade");
 const { showPhoneAuthFailed, isCancel } = require("../../utils/phone-auth");
 
 const demo = require("../../utils/demo");
 
-Page({
+studentPage({
   data: {
     customer: {},
     verifying: false,
@@ -28,7 +29,7 @@ Page({
     savingBasicProfile: false,
     profileEditing: false,
     profileEditText: "Edit",
-    emptyMessage: "Log in to sync learning records and teacher feedback.",
+    emptyMessage: "Check your connection and try again.",
     me: null,
     home: null,
     continueCourse: null,
@@ -88,7 +89,7 @@ Page({
         this.loadCustomer();
       })
       .catch((error) => {
-        const message = error.message || "Log in to sync learning records and teacher feedback.";
+        const message = error.message || "Check your connection and try again.";
         if (options.silent && this.data.me) {
           wx.showToast({ title: error.message || "Failed to update learning records", icon: "none" });
           return;
@@ -192,8 +193,13 @@ Page({
       .catch((error) => wx.showToast({ title: error.message || "Submission failed. Please try again.", icon: "none" }))
       .then(() => this.setData({ addingStudent: false }));
   },
-  goLogin() {
-    wx.navigateTo({ url: "/pages/login/index" });
+  signOut() {
+    wx.showModal({
+      title: "Log out of Starline?",
+      content: "You can log in again to access your learning records.",
+      confirmText: "Log Out",
+      success: ({ confirm }) => { if (confirm) logout(); }
+    });
   },
   handlePrimaryAction() {
     this.navigateByAction(this.data.primaryTask.action);

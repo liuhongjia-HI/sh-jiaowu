@@ -1,3 +1,5 @@
+<include src="../../templates/guest.wxml" />
+<block wx:if="{{!guestAccess}}">
 <view class="detail-page">
   <view class="detail-topbar">
     <view class="detail-back" bindtap="goBack">‹</view>
@@ -39,3 +41,4 @@
     <view class="detail-feedback-copy">Have insights or questions? Share your feedback</view>
   </view>
 </view>
+</block>

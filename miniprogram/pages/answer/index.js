@@ -1,8 +1,9 @@
+const studentPage = require("../../utils/student-page");
 const { buildQuestions, answerInputs } = require("../../utils/questions");
 const { request } = require("../../utils/request");
 const { activateContentSecurity } = require("../../utils/content-security");
 
-Page({
+studentPage({
   data: {
     homeworkId: "",
     taskTitle: "Exercises",
@@ -120,7 +121,12 @@ Page({
       wx.showToast({ title: "Question information missing", icon: "none" });
       return;
     }
-    wx.setStorageSync(draftKey(this.data.homeworkId), {
+    const key = draftKey(this.data.homeworkId);
+    if (!key) {
+      wx.showToast({ title: "Cannot save a draft without a student profile.", icon: "none" });
+      return;
+    }
+    wx.setStorageSync(key, {
       savedAt: Date.now(),
       answers: this.data.questions.map((question) => ({
         questionId: question.id,
@@ -146,6 +152,7 @@ Page({
     const answers = this.data.questions.map((question) => ({
       questionId: question.id, choice: question.choice, choices: question.choices || [], text: question.text
     }));
+    const savedDraft = draftKey(this.data.homeworkId);
     const pendingKey = submissionRequestKey(this.data.homeworkId);
     const signature = JSON.stringify(answers);
     const savedRequest = (wx.getStorageSync && wx.getStorageSync(pendingKey)) || this._submissionRequest;
@@ -157,7 +164,7 @@ Page({
       method: "POST", data: { homeworkId: this.data.homeworkId, requestId: pending.id, answers }
     })
       .then((res) => {
-        wx.removeStorageSync(draftKey(this.data.homeworkId));
+        if (savedDraft) wx.removeStorageSync(savedDraft);
         wx.removeStorageSync(pendingKey);
         this._submissionRequest = null;
         wx.showToast({ title: "Submitted", icon: "success" });
@@ -170,11 +177,14 @@ Page({
 });
 
 function draftKey(homeworkId) {
-  return `starline_homework_draft_${homeworkId}`;
+  const studentId = wx.getStorageSync("starline_student_id");
+  // Legacy homework-only keys have no verifiable owner. Leave them untouched.
+  return studentId ? `starline_homework_draft_v2:${encodeURIComponent(studentId)}:${homeworkId}` : "";
 }
 
 function restoreDraftAnswers(homeworkId, questions) {
-  const draft = wx.getStorageSync(draftKey(homeworkId));
+  const key = draftKey(homeworkId);
+  const draft = key && wx.getStorageSync(key);
   if (!draft || !Array.isArray(draft.answers)) {
     return questions;
   }

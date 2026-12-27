@@ -1,7 +1,8 @@
+const studentPage = require("../../utils/student-page");
 const { request } = require("../../utils/request");
 const { refreshNoticeBadge } = require("../../utils/notice-badge");
 
-Page({
+studentPage({
   data: { loading: true, error: "", detail: null, lessons: [], materials: [], studentName: "", title: "", summary: "", createdAt: "" },
   onLoad(options = {}) {
     this.noticeId = String(options.id || "");

@@ -1,3 +1,5 @@
+<include src="../../templates/guest.wxml" />
+<block wx:if="{{!guestAccess}}">
 <view class="material-preview-page">
   <view wx:if="{{contentMode === 'material'}}" class="global-watermark-layer" aria-hidden="true">
     <view wx:for="{{watermarkTexts}}" wx:key="index" class="global-watermark">{{item}}</view>
@@ -101,3 +103,4 @@
     </view>
   </view>
 </view>
+</block>

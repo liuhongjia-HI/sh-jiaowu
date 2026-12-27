@@ -1,6 +1,7 @@
+const studentPage = require("../../utils/student-page");
 const { request } = require("../../utils/request");
 
-Page({
+studentPage({
   data: {
     loading: true,
     emptyMessage: "Keep learning to earn badges.",

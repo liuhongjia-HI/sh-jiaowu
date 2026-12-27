@@ -68,199 +68,6 @@ test("request turns wx network failures into one actionable user-facing error", 
   ]]);
 });
 
-test("request redirects to login before student API when token is missing", async () => {
-  const calls = [];
-  const originalSetTimeout = global.setTimeout;
-  global.setTimeout = (fn) => {
-    fn();
-    return 0;
-  };
-  const wxMock = {
-    getStorageSync() {
-      return "";
-    },
-    removeStorageSync(key) {
-      calls.push(["removeStorageSync", key]);
-    },
-    showToast(args) {
-      calls.push(["showToast", args]);
-    },
-    navigateTo(args) {
-      calls.push(["navigateTo", args.url]);
-    }
-  };
-  const appMock = {
-    globalData: { apiBaseUrl: "https://api.example.com/api" },
-    ensureLogin() {
-      calls.push(["ensureLogin"]);
-      return Promise.resolve("silent-token");
-    }
-  };
-  const request = loadRequestWithWx(wxMock, [], appMock);
-
-  await assert.rejects(() => request("/student/home"), /Please log in and link your account first./);
-  global.setTimeout = originalSetTimeout;
-
-  assert.equal(calls.some((item) => item[0] === "ensureLogin"), false);
-  assert.equal(calls.some((item) => item[0] === "request"), false);
-  assert.deepEqual(calls.find((item) => item[0] === "showToast"), [
-    "showToast",
-    { title: "Please log in and link your account first.", icon: "none" }
-  ]);
-  assert.deepEqual(calls.find((item) => item[0] === "navigateTo"), ["navigateTo", "/pages/login/index"]);
-});
-
-test("request remembers the protected page before redirecting an unbound visitor", async () => {
-  const calls = [];
-  const originalSetTimeout = global.setTimeout;
-  global.setTimeout = (fn) => {
-    fn();
-    return 0;
-  };
-  const wxMock = {
-    getStorageSync() {
-      return "";
-    },
-    setStorageSync(key, value) {
-      calls.push(["setStorageSync", key, value]);
-    },
-    removeStorageSync() {},
-    showToast() {},
-    navigateTo(args) {
-      calls.push(["navigateTo", args.url]);
-    }
-  };
-  const request = loadRequestWithWx(wxMock, [{
-    route: "pages/material-preview/index",
-    options: { id: "material-001" }
-  }]);
-
-  await assert.rejects(() => request("/student/materials/material-001"), /Please log in and link your account first./);
-  global.setTimeout = originalSetTimeout;
-
-  assert.deepEqual(calls.find((item) => item[0] === "setStorageSync"), [
-    "setStorageSync",
-    "starline_after_login",
-    "/pages/material-preview/index?id=material-001"
-  ]);
-  assert.deepEqual(calls.find((item) => item[0] === "navigateTo"), ["navigateTo", "/pages/login/index"]);
-});
-
-test("concurrent protected requests send an unbound visitor to binding only once", async () => {
-  const calls = [];
-  const originalSetTimeout = global.setTimeout;
-  global.setTimeout = (fn) => {
-    fn();
-    return 0;
-  };
-  const wxMock = {
-    getStorageSync() {
-      return "";
-    },
-    setStorageSync() {},
-    removeStorageSync() {},
-    showToast() {},
-    navigateTo(args) {
-      calls.push(args.url);
-    }
-  };
-  const request = loadRequestWithWx(wxMock, [{ route: "pages/study/index" }]);
-
-  await Promise.allSettled([
-    request("/student/study"),
-    request("/student/favorites", { silent: true })
-  ]);
-  global.setTimeout = originalSetTimeout;
-
-  assert.deepEqual(calls, ["/pages/login/index"]);
-});
-
-test("request clears token and redirects when student session expires", async () => {
-  const calls = [];
-  const originalSetTimeout = global.setTimeout;
-  global.setTimeout = (fn) => {
-    fn();
-    return 0;
-  };
-  const wxMock = {
-    getStorageSync() {
-      return "expired-token";
-    },
-    removeStorageSync(key) {
-      calls.push(["removeStorageSync", key]);
-    },
-    showLoading() {},
-    hideLoading() {},
-    showToast(args) {
-      calls.push(["showToast", args]);
-    },
-    navigateTo(args) {
-      calls.push(["navigateTo", args.url]);
-      args.fail && args.fail();
-    },
-    redirectTo(args) {
-      calls.push(["redirectTo", args.url]);
-    },
-    request(options) {
-      options.success({ statusCode: 401, data: { code: 401, message: "登录已过期" } });
-      options.complete();
-    }
-  };
-  const request = loadRequestWithWx(wxMock, [{ route: "pages/home/index" }]);
-
-  await assert.rejects(() => request("/student/home"), /登录已过期/);
-  global.setTimeout = originalSetTimeout;
-
-  assert.deepEqual(calls.find((item) => item[0] === "removeStorageSync"), ["removeStorageSync", "starline_token"]);
-  assert.deepEqual(calls.find((item) => item[0] === "navigateTo"), ["navigateTo", "/pages/login/index"]);
-  assert.deepEqual(calls.find((item) => item[0] === "redirectTo"), ["redirectTo", "/pages/login/index"]);
-});
-
-test("request does not silently exchange wx code after student API returns unauthorized", async () => {
-  const calls = [];
-  const originalSetTimeout = global.setTimeout;
-  global.setTimeout = (fn) => {
-    fn();
-    return 0;
-  };
-  const wxMock = {
-    getStorageSync() {
-      return "expired-token";
-    },
-    removeStorageSync(key) {
-      calls.push(["removeStorageSync", key]);
-    },
-    showLoading() {},
-    hideLoading() {},
-    showToast(args) {
-      calls.push(["showToast", args]);
-    },
-    navigateTo(args) {
-      calls.push(["navigateTo", args.url]);
-    },
-    request(options) {
-      calls.push(["request", options.url]);
-      options.success({ statusCode: 401, data: { code: 401, message: "登录已过期" } });
-      options.complete();
-    }
-  };
-  const appMock = {
-    globalData: { apiBaseUrl: "https://api.example.com/api" },
-    ensureLogin() {
-      calls.push(["ensureLogin"]);
-      return Promise.resolve("silent-token");
-    }
-  };
-  const request = loadRequestWithWx(wxMock, [{ route: "pages/home/index" }], appMock);
-
-  await assert.rejects(() => request("/student/home"), /登录已过期/);
-  global.setTimeout = originalSetTimeout;
-
-  assert.deepEqual(calls.filter((item) => item[0] === "request"), [["request", "https://api.example.com/api/student/home"]]);
-  assert.equal(calls.some((item) => item[0] === "ensureLogin"), false);
-  assert.deepEqual(calls.find((item) => item[0] === "navigateTo"), ["navigateTo", "/pages/login/index"]);
-});
-
 test("auth API unauthorized response does not trigger global login redirect", async () => {
   const calls = [];
   const wxMock = {
@@ -294,26 +101,58 @@ test("auth API unauthorized response does not trigger global login redirect", as
   assert.equal(calls.some((item) => item[0] === "showToast"), false);
 });
 
-test("leaving login cancels a queued unauthorized redirect", async () => {
-  const originalSetTimeout = global.setTimeout;
-  const originalClearTimeout = global.clearTimeout;
-  let queued;
+test("concurrent visitor requests never navigate, remember a destination or send student data", async () => {
   const calls = [];
-  global.setTimeout = (fn) => { queued = fn; return 123; };
-  global.clearTimeout = (id) => calls.push(["clear", id]);
-  try {
-    const request = loadRequestWithWx({
-      getStorageSync() { return ""; },
-      removeStorageSync() {},
-      showToast() {},
-      navigateTo() { calls.push(["navigate"]); }
-    });
-    await assert.rejects(request("/student/home"));
-    require("../utils/request").completeLoginRedirect();
-    queued();
-    assert.deepEqual(calls, [["clear", 123]]);
-  } finally {
-    global.setTimeout = originalSetTimeout;
-    global.clearTimeout = originalClearTimeout;
+  const track = () => calls.push("unexpected");
+  const request = loadRequestWithWx({
+    getStorageSync: () => "", request: track, setStorageSync: track, navigateTo: track,
+    redirectTo: track, showToast: track, reLaunch: track
+  }, [{ route: "pages/tasks/index" }]);
+  await Promise.all(["/student/home", "/student/tasks"].map(path => assert.rejects(request(path), /log in/i)));
+  assert.deepEqual(calls, []);
+});
+
+function session() {
+  const storage = { starline_token: "original", starline_student_id: "a", starline_after_login: "/pages/tasks/index", draft: "saved" };
+  const pages = [], sent = [], messages = [];
+  const request = loadRequestWithWx({
+    getStorageSync: key => storage[key], setStorageSync: (key, value) => storage[key] = value,
+    removeStorageSync: key => delete storage[key], showToast: e => messages.push(e.title),
+    request: e => sent.push(e), reLaunch: e => pages.push(e.url)
+  }, [], { globalData: { apiBaseUrl: "/api" }, ensureLogin: () => assert.fail("silent login") });
+  return { storage, pages, sent, messages, request };
+}
+
+test("one expired session returns to guest home once, without silent login", async () => {
+  const { request, sent, storage, pages } = session();
+  const results = [1,2].map(() => assert.rejects(request("/student/home", { silent: true })));
+  for (const call of sent) call.success({ statusCode: 401, data: { code: 401 } });
+  await Promise.all(results);
+  assert.deepEqual(pages, ["/pages/home/index"]);
+  assert.deepEqual(storage, { draft: "saved", starline_onboarding_seen: "1" });
+});
+
+test("old account-switch results and stale 401 cannot overwrite the new session", async () => {
+  for (const code of [0, 401]) {
+    const { request, sent, storage, pages } = session();
+    const result = request("/student/accounts/b/switch", { silent: true, method: "POST" });
+    storage.starline_token = "new";
+    sent[0].success({ data: { code, data: { token: "late" } } });
+    await assert.rejects(result, /Account changed/);
+    assert.equal(storage.starline_token, "new");
+    assert.deepEqual(pages, []);
   }
+});
+
+test("logout clears local identity immediately and revokes only the original bearer even when offline", async () => {
+  const { storage, sent, pages, messages } = session();
+  require("../utils/request").logout();
+  assert.deepEqual(storage, { draft: "saved", starline_onboarding_seen: "1" });
+  assert.deepEqual(pages, ["/pages/home/index"]);
+  assert.equal(sent[0].url, "/api/auth/logout");
+  assert.equal(sent[0].method, "POST");
+  assert.equal(sent[0].header.Authorization, "Bearer original");
+  sent[0].fail({});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(messages[0], /locally/);
 });

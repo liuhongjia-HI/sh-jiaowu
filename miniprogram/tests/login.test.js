@@ -265,36 +265,18 @@ test("login page lets users return home after cancelling phone authorization", (
 
   page.bindPhone({ detail: { errMsg: "getPhoneNumber:fail user deny" } });
 
-  assert.deepEqual(calls.find((item) => item[0] === "showModal"), [
-    "showModal",
-    "Phone authorization cancelled",
-    "Continue filling in your details, or return home and link your account later.",
-    "Home",
-    "Edit"
-  ]);
+  assert.equal(calls.some(([name]) => name === "showModal"), false);
   assert.deepEqual(calls.find((item) => item[0] === "removeStorageSync"), ["removeStorageSync", "starline_after_login"]);
   assert.deepEqual(calls.find((item) => item[0] === "switchTab"), ["switchTab", "/pages/home/index"]);
   assert.equal(calls.some((item) => item[0] === "showToast"), false, "cancel should not be replaced by form validation feedback");
 });
 
-test("login page keeps the form when users cancel authorization and choose to continue", () => {
-  const calls = [];
-  const page = loadLoginPage(() => Promise.resolve({ token: "unused" }), {
-    showModal(args) {
-      calls.push(["showModal", args.title]);
-      args.success({ confirm: false });
-    },
-    removeStorageSync(key) {
-      calls.push(["removeStorageSync", key]);
-    },
-    switchTab(args) {
-      calls.push(["switchTab", args.url]);
-    }
-  });
-
-  page.bindPhone({ detail: { errMsg: "getPhoneNumber:fail user deny" } });
-
-  assert.deepEqual(calls, [["showModal", "Phone authorization cancelled"]]);
+test("a phone service error is distinct from user cancellation", () => {
+  let modal;
+  const page = loadLoginPage(() => assert.fail(), { showModal(args) { modal = args; } });
+  page.data.form = { studentName: "Sam", grade: "一年级" };
+  page.bindPhone({ detail: { errMsg: "getPhoneNumber:fail network error" } });
+  assert.equal(modal.title, "Authorization unavailable");
 });
 
 test("login page falls back to relaunching home when switchTab fails", () => {
@@ -518,4 +500,18 @@ test("return home remains available while binding", () => {
   const template = fs.readFileSync(path.join(__dirname, "../pages/login/index.wxml"), "utf8");
   const button = template.match(/<button[^>]*bindtap="leaveLogin"[^>]*>/)[0];
   assert.doesNotMatch(button, /disabled=/);
+});
+
+test("cancelling the student picker returns home without binding a default student", async () => {
+  const events = [];
+  const page = loadLoginPage(async () => ({ needsSelection: true, candidates: [{ studentId: "a", name: "A" }] }), {
+    login(opts) { opts.success({ code: "linked" }); },
+    showActionSheet(opts) { opts.fail({ errMsg: "showActionSheet:fail cancel" }); },
+    removeStorageSync() {},
+    setStorageSync(key) { events.push(key); },
+    switchTab(opts) { events.push(opts.url); }
+  });
+  page.onLoad();
+  await flushPromises();
+  assert.deepEqual(events, ["starline_onboarding_seen", "/pages/home/index"]);
 });

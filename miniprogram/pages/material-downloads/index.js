@@ -1,3 +1,4 @@
+const studentPage = require("../../utils/student-page");
 const { request } = require("../../utils/request");
 const { formatDateTime } = require("../../utils/date-time");
 const statusLabels = { "准备中": "Queued", "打包中": "Preparing", "可下载": "Ready", "失败": "Failed", "已过期": "Expired" };
@@ -6,7 +7,7 @@ function decorateJobs(jobs, previous = []) {
   const expanded = new Map(previous.map(job => [job.id, job.expanded]));
   return jobs.map(job => ({ ...job, expanded: expanded.get(job.id) || false, materials: (job.materials || []).map(file => ({ ...file, pathText: [file.unit, file.chapter, file.lesson].filter(Boolean).join(" / ") })), statusText: statusLabels[job.status] || job.status, sizeText: sizeLabel(job.size), ready: job.status === "可下载", retryable: ["失败", "已过期"].includes(job.status), expiresText: formatDateTime(job.expiresAt) }));
 }
-Page({
+studentPage({
   data: { loading: true, error: "", studentName: "", courses: [], groups: [], selectedCount: 0, selectedSize: "", jobs: [], generating: false, confirming: false, confirmed: false, pickup: null },
   onLoad(options) {
     this.courseId = options.courseId || "";

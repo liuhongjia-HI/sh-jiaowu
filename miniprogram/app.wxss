@@ -416,3 +416,7 @@ page {
   border-radius: 24rpx;
   background: #fff;
 }
+
+.guest-access { margin-top: 96rpx; text-align: center; }
+.guest-access .button { margin-top: 32rpx; }
+.guest-link { padding: 24rpx 0; color: #a8410c; font-size: 30rpx; font-weight: 600; }

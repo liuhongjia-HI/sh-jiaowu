@@ -1,5 +1,5 @@
 <view class="home-page">
-  <view class="home-top">
+  <view class="home-top" wx:if="{{!visitorMode}}">
     <view class="home-title-row">
       <view class="home-page-title">Home</view>
     </view>
@@ -21,9 +21,10 @@
   <view wx:else>
     <view class="section" wx:if="{{visitorMode}}">
       <view class="empty-card home-empty">
-        <view class="title">Add a student to access learning content</view>
-        <view class="sub">Explore public content now and link your phone later.</view>
-        <button class="button" bindtap="goAddStudent">Add Student</button>
+        <view class="title">Welcome to Starline</view>
+        <view class="sub">Starline students and parents can log in for courses, exercises and teacher feedback.</view>
+        <navigator class="guest-link" url="/pages/starline-intro/index">Explore Starline ›</navigator>
+        <button class="button" bindtap="goLogin">Log In</button>
       </view>
     </view>
     <view class="section" wx:if="{{promoBanners.length > 0}}">
@@ -34,6 +35,7 @@
       </swiper>
     </view>
     <!-- 课程入口统一由“今日待办”和学习页承载，避免与待办任务重复展示。 -->
+    <block wx:if="{{!visitorMode}}">
     <view class="section shortcut-wrap">
       <view wx:for="{{shortcuts}}" wx:key="label" class="shortcut-item" data-action="{{item.action}}" bindtap="handleShortcut">
         <image class="shortcut-icon" src="{{item.icon}}" mode="aspectFit"></image>
@@ -165,6 +167,7 @@
         </view>
       </view>
     </view>
+    </block>
   </view>
 </view>
 <view wx:if="{{launchVisible && launchCampaign}}" class="launch-mask">

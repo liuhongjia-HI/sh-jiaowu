@@ -8,7 +8,7 @@ function showPhoneAuthFailed(message) {
 }
 
 function isCancel(detail = {}) {
-  return detail.errMsg && detail.errMsg.indexOf("ok") === -1;
+  return /deny|denied|cancel|refuse|reject/i.test(detail.errMsg || "");
 }
 
 module.exports = {

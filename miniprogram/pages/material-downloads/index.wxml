@@ -1,3 +1,5 @@
+<include src="../../templates/guest.wxml" />
+<block wx:if="{{!guestAccess}}">
 <view class="downloads-page">
   <view class="student-heading">{{studentName || 'Current student'}} · Downloads</view>
   <view wx:if="{{loading}}" class="hint">Loading…</view>
@@ -40,3 +42,4 @@
     </view>
   </block>
 </view>
+</block>

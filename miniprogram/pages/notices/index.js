@@ -1,3 +1,4 @@
+const studentPage = require("../../utils/student-page");
 const { updateNoticeBadge, refreshNoticeBadge } = require("../../utils/notice-badge");
 const { request } = require("../../utils/request");
 const { gradeLabel } = require("../../utils/grade");
@@ -5,7 +6,7 @@ const { gradeLabel } = require("../../utils/grade");
 const OFFICIAL_ACCOUNT_NAME = "星际线教育";
 const OFFICIAL_ACCOUNT_QR_CODE = "/assets/official-account-qr.jpg";
 
-Page({
+studentPage({
   data: {
     loading: true,
     error: "",

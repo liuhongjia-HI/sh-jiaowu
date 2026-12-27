@@ -1,12 +1,12 @@
 <view class="hero">
   <view class="eyebrow">Welcome to Starline</view>
-  <view class="hero-title">Link your phone to access your learning content</view>
+  <view class="hero-title">Link your account</view>
 </view>
 <view class="section">
   <view class="card login-card">
     <view class="mascot">🐣</view>
     <view class="title">Start learning today</view>
-    <view class="sub">Your phone number matches your teacher-activated student account to give you access to learning content.</view>
+    <view class="sub">We use your phone number to find the student account set up by your teacher.</view>
     <view class="form-line">
       <input value="{{form.studentName}}" data-field="studentName" bindinput="onInput" placeholder="Student name" />
     </view>
@@ -19,10 +19,10 @@
       </view>
     </picker>
     <button class="button" open-type="getPhoneNumber" bindgetphonenumber="bindPhone" loading="{{binding}}" disabled="{{binding}}">Link Phone</button>
-    <button class="button light secondary-button" bindtap="leaveLogin">Home</button>
+    <button class="button light secondary-button" bindtap="leaveLogin">Back to Home</button>
     <view class="login-tip">Browse public content now. Your learning content will appear once your teacher activates access.</view>
   </view>
 </view>
 <view class="section">
-  <view class="bubble">Your account is inactive. Contact your teacher.</view>
+  <view class="bubble">Need help linking your account? Contact your teacher.</view>
 </view>

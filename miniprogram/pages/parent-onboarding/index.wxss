@@ -186,11 +186,13 @@
 .help-copy { margin-top: 28rpx; color: #939aa1; font-size: 22rpx; text-align: center; }
 
 .skip-button {
+  position: relative;
+  z-index: 2;
   height: 62rpx;
   margin-top: 8rpx;
   background: transparent;
-  color: #939aa1;
-  font-size: 24rpx;
+  color: #90401b;
+  font-size: 28rpx;
   font-weight: 650;
   line-height: 62rpx;
 }
