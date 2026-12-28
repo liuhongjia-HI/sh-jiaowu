@@ -14,16 +14,16 @@
     <view class="notice-student-action">{{studentCount > 1 ? "Switch Student" : "Profile"}} ›</view>
   </view>
 
-  <view class="official-account-slot {{showNativeOfficialAccount ? 'official-account-slot-native' : ''}}">
-    <official-account wx:if="{{showNativeOfficialAccount}}" binderror="onOfficialAccountError" />
-    <view wx:else class="official-account-card">
+  <view wx:if="{{followUsername}}" class="official-account-slot">
+    <view class="official-account-card">
       <view class="official-account-avatar">S</view>
       <view class="official-account-info">
-        <view class="official-account-name">Starline Learning</view>
-        <view class="official-account-subtitle">Starline updates on WeChat</view>
+        <view class="official-account-name">{{officialAccountName}}</view>
+        <view class="official-account-subtitle">Get course updates on WeChat</view>
       </view>
-      <button class="official-account-button" bindtap="openOfficialAccountGuide">{{officialAccountQrCode ? 'View QR Code' : 'How to Follow'}}</button>
+      <button class="official-account-button" bindtap="followOfficialAccount">Follow</button>
     </view>
+    <button wx:if="{{showFollowHelp}}" class="follow-help" bindtap="openOfficialAccountGuide">Other ways to follow</button>
   </view>
 
   <view class="notice-tabs">

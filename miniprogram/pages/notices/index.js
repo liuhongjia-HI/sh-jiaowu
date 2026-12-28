@@ -3,7 +3,7 @@ const { updateNoticeBadge, refreshNoticeBadge } = require("../../utils/notice-ba
 const { request } = require("../../utils/request");
 const { gradeLabel } = require("../../utils/grade");
 
-const OFFICIAL_ACCOUNT_NAME = "星际线教育";
+const OFFICIAL_ACCOUNT_NAME = "星际线Star-line";
 const OFFICIAL_ACCOUNT_QR_CODE = "/assets/official-account-qr.jpg";
 
 studentPage({
@@ -31,16 +31,15 @@ studentPage({
     studentCount: 0,
     officialAccountName: OFFICIAL_ACCOUNT_NAME,
     officialAccountQrCode: OFFICIAL_ACCOUNT_QR_CODE,
-    showNativeOfficialAccount: false,
+    followUsername: "",
+    showFollowHelp: false,
     showOfficialAccountGuide: false
   },
   onLoad() {
     this._skipInitialShowRefresh = true;
-    this.updateOfficialAccountEntry();
     this.loadNotices();
   },
   onShow() {
-    this.updateOfficialAccountEntry();
     refreshNoticeBadge();
     if (this._skipInitialShowRefresh) {
       this._skipInitialShowRefresh = false;
@@ -48,25 +47,57 @@ studentPage({
     }
     this.loadNotices();
   },
-  updateOfficialAccountEntry() {
-    const entry = wx.getEnterOptionsSync ? wx.getEnterOptionsSync() : wx.getLaunchOptionsSync && wx.getLaunchOptionsSync();
-    const scene = entry && entry.scene;
-    if (this._officialAccountScene === scene) return;
-    this._officialAccountScene = scene;
-    const { miniProgram } = wx.getAccountInfoSync ? wx.getAccountInfoSync() : {};
-    const version = miniProgram && miniProgram.envVersion;
-    const nativeScene = [1047, 1124, 1089, 1038].includes(scene) ||
-      version === "trial" || (version === "develop" && scene === 1011);
-    const window = wx.getWindowInfo && wx.getWindowInfo();
-    // WeChat decides whether a recent-use or return entry retains native component access.
-    this.setData({
-      showNativeOfficialAccount: !!(nativeScene &&
-        (!window || window.windowWidth >= 300) &&
-        (!wx.canIUse || wx.canIUse("official-account")))
+  onHide() {
+    this.clearFollowEntry();
+  },
+  onUnload() {
+    this.clearFollowEntry();
+  },
+  clearFollowEntry() {
+    clearTimeout(this.followTimer);
+    this.followRevision = (this.followRevision || 0) + 1;
+    this.setData({ followUsername: "", showFollowHelp: false, showOfficialAccountGuide: false });
+  },
+  followOfficialAccount() {
+    const username = this.data.followUsername;
+    if (!username || !this.followToken || this.followToken !== noticeToken()) return;
+    if (!wx.openOfficialAccountProfile) {
+      this.openOfficialAccountGuide();
+      return;
+    }
+    const revision = this.followRevision;
+    this.returningFromProfile = true;
+    this.setData({ showFollowHelp: false });
+    wx.openOfficialAccountProfile({
+      username,
+      fail: (error) => {
+        if (revision !== this.followRevision || this.followToken !== noticeToken()) return;
+        if (!/cancel/i.test(error.errMsg || "")) this.setData({ showFollowHelp: true });
+      }
     });
   },
-  onOfficialAccountError() {
-    this.setData({ showNativeOfficialAccount: false });
+  refreshFollowEntry(active, token, revision) {
+    if (revision !== this.followRevision || !token || token !== noticeToken()) return;
+    const show = account => {
+      if (revision !== this.followRevision || token !== noticeToken()) return;
+      const username = account && account.officialAccountToFollow;
+      if (typeof username !== "string" || !/^gh_[a-zA-Z0-9_]+$/.test(username)) return;
+      this.followToken = token;
+      this.setData({ followUsername: username });
+    };
+    const returning = this.returningFromProfile;
+    this.returningFromProfile = false;
+    if (!returning || !active.officialAccountToFollow) {
+      show(active);
+      return;
+    }
+    // Let the WeChat callback arrive before showing a prompt again.
+    this.followTimer = setTimeout(() => {
+      if (revision !== this.followRevision || token !== noticeToken()) return;
+      request("/student/accounts", { silent: true, managedAuth: true })
+        .then(rows => show(rows.find(row => row.active)))
+        .catch(() => {});
+    }, 2000);
   },
   openOfficialAccountGuide() {
     this.setData({ showOfficialAccountGuide: true });
@@ -92,16 +123,19 @@ studentPage({
     });
   },
   loadNotices() {
+    this.clearFollowEntry();
+    const revision = this.followRevision;
     this.setData({ loading: true, error: "" });
     const token = noticeToken();
     const generation = this._generation = (this._generation || 0) + 1;
     return Promise.all([
       request("/student/notices"),
-      request("/student/accounts", { silent: true }).catch(() => [])
+      request("/student/accounts", { silent: true, managedAuth: true }).catch(() => [])
     ])
       .then(([notices, accounts]) => {
         if (generation !== this._generation || token !== noticeToken()) return;
         const active = (accounts || []).find((item) => item.active) || {};
+        this.refreshFollowEntry(active, token, revision);
         this.setData({
           notices: decorateNotices(notices || [], active),
           currentStudentName: active.name || "",

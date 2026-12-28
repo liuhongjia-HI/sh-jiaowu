@@ -304,12 +304,8 @@
   margin-top: 24rpx;
 }
 
-@media (max-width: 328px) {
-  .official-account-slot-native {
-    width: 300px;
-    margin-left: calc((100% - 300px) / 2);
-  }
-}
+.follow-help { background: transparent; font-size: 26rpx; color: #98411e; padding: 12rpx; }
+.follow-help::after { border: 0; }
 
 .official-account-card {
   display: flex;

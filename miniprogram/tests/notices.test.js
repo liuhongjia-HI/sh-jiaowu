@@ -38,43 +38,95 @@ function flushPromises() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-test("official account uses the native entry only in supported WeChat scenes", async () => {
-  const page = loadNoticesPage(() => Promise.resolve([]));
-  let scene = 1005;
-  let version = "release";
-  global.wx.getEnterOptionsSync = () => ({ scene });
-  global.wx.getAccountInfoSync = () => ({ miniProgram: { envVersion: version } });
-  global.wx.canIUse = (name) => name === "official-account";
-
+test("only the active account can display a direct Follow button", async () => {
+  const template = fs.readFileSync(path.join(__dirname, "../pages/notices/index.wxml"), "utf8");
+  assert.match(template, /wx:if="{{followUsername}}"/);
+  assert.match(template, /bindtap="followOfficialAccount">Follow/);
+  assert.doesNotMatch(template, /View QR Code|<official-account/);
+  let rows = [{ active: false, officialAccountToFollow: "gh_other" }, { active: true }];
+  const page = loadNoticesPage(async url => url === "/student/accounts" ? rows : []);
+  const calls = [];
+  wx.openOfficialAccountProfile = opts => calls.push(opts);
   page.onLoad();
+  page.onShow();
   await flushPromises();
-  assert.equal(page.data.showNativeOfficialAccount, false);
-
-  scene = 1047;
+  page.followOfficialAccount();
+  assert.equal(page.data.followUsername, "");
+  assert.equal(calls.length, 0);
+  rows = [{ active: true, officialAccountToFollow: "gh_target" }];
   page.onShow();
-  assert.equal(page.data.showNativeOfficialAccount, true);
-  page.onOfficialAccountError();
-  page.onShow();
-  assert.equal(page.data.showNativeOfficialAccount, false);
+  assert.equal(page.data.followUsername, "");
+  await flushPromises();
+  page.followOfficialAccount();
+  assert.equal(calls[0].username, "gh_target");
+  assert.equal(page.data.showOfficialAccountGuide, false);
+  calls[0].fail({ errMsg: "openOfficialAccountProfile:fail cancel" });
+  assert.equal(page.data.showOfficialAccountGuide, false);
+  page.followOfficialAccount();
+  calls[1].fail({ errMsg: "not supported" });
+  assert.equal(page.data.showOfficialAccountGuide, false);
+  assert.equal(page.data.showFollowHelp, true);
+  page.openOfficialAccountGuide();
+  assert.equal(page.data.showOfficialAccountGuide, true);
+  page.onHide();
+  assert.equal(page.data.showOfficialAccountGuide, false);
+  assert.equal(page.data.followUsername, "");
+});
 
-  scene = 1124;
+test("after following, wait for callback and discard the earlier unconfirmed result", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let followed = false;
+  const page = loadNoticesPage(async url => url === "/student/accounts" ?
+    [{ active: true, officialAccountToFollow: followed ? undefined : "gh_target" }] : []);
+  wx.openOfficialAccountProfile = () => {};
+  page.onLoad();
   page.onShow();
-  assert.equal(page.data.showNativeOfficialAccount, true);
-
-  scene = 1008;
+  await flushPromises();
+  page.followOfficialAccount();
+  page.onHide();
   page.onShow();
-  assert.equal(page.data.showNativeOfficialAccount, false);
-
-  scene = 1011;
+  await flushPromises();
+  assert.equal(page.data.followUsername, "");
+  followed = true;
+  t.mock.timers.tick(2100);
+  await flushPromises();
+  assert.equal(page.data.followUsername, "");
+  followed = false;
   page.onShow();
-  assert.equal(page.data.showNativeOfficialAccount, false);
+  await flushPromises();
+  assert.equal(page.data.followUsername, "gh_target");
+  page.followOfficialAccount();
+  page.onHide();
+  page.onShow();
+  await flushPromises();
+  t.mock.timers.tick(2100);
+  await flushPromises();
+  assert.equal(page.data.followUsername, "gh_target");
+});
 
-  version = "develop";
-  const developmentPage = loadNoticesPage(() => Promise.resolve([]));
-  global.wx.getEnterOptionsSync = () => ({ scene });
-  global.wx.getAccountInfoSync = () => ({ miniProgram: { envVersion: version } });
-  developmentPage.onLoad();
-  assert.equal(developmentPage.data.showNativeOfficialAccount, true);
+test("unknown, failed, late and switched identities do not prompt", async () => {
+  let resolve;
+  const page = loadNoticesPage(url => url === "/student/accounts" ?
+    new Promise(r => { resolve = r; }) : Promise.resolve([]));
+  page.onLoad();
+  page.onShow();
+  const old = resolve;
+  page.onShow();
+  resolve([{ active: true }]);
+  old([{ active: true, officialAccountToFollow: "gh_stale" }]);
+  await flushPromises();
+  assert.equal(page.data.followUsername, "");
+  page.onShow();
+  resolve(Promise.reject(new Error("offline")));
+  await flushPromises();
+  assert.equal(page.data.followUsername, "");
+  page.onShow();
+  resolve([{ active: true, officialAccountToFollow: "gh_other" }]);
+  await flushPromises();
+  wx.getStorageSync = () => "another-token";
+  wx.openOfficialAccountProfile = () => assert.fail("stale account");
+  page.followOfficialAccount();
+  assert.equal(page.data.showOfficialAccountGuide, false);
 });
 
 test("official account fallback previews the bundled QR and keeps search available after an image error", () => {
@@ -84,7 +136,9 @@ test("official account fallback previews the bundled QR and keeps search availab
   global.wx.previewImage = ({ urls }) => previews.push(urls);
   global.wx.setClipboardData = ({ data }) => copies.push(data);
 
-  page.openOfficialAccountGuide();
+  page.followToken = "student-token";
+  page.data.followUsername = "gh_target";
+  page.followOfficialAccount();
   assert.equal(page.data.showOfficialAccountGuide, true);
   assert.ok(fs.statSync(path.join(__dirname, "..", page.data.officialAccountQrCode)).size > 0);
   page.previewOfficialAccountQrCode();
@@ -94,7 +148,7 @@ test("official account fallback previews the bundled QR and keeps search availab
   page.previewOfficialAccountQrCode();
   assert.equal(previews.length, 1);
   page.copyOfficialAccountName();
-  assert.deepEqual(copies, ["星际线教育"]);
+  assert.deepEqual(copies, ["星际线Star-line"]);
   page.closeOfficialAccountGuide();
   assert.equal(page.data.showOfficialAccountGuide, false);
 });
