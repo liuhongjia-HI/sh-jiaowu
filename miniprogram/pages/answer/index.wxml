@@ -1,3 +1,5 @@
+<include src="../../templates/guest.wxml" />
+<block wx:if="{{!guestAccess}}">
 <view class="global-watermark-layer" aria-hidden="true">
   <view wx:for="{{watermarkTexts}}" wx:key="index" class="global-watermark">{{item}}</view>
 </view>
@@ -27,3 +29,4 @@
     <button class="button" disabled="{{isOverdue}}" loading="{{saving}}" bindtap="submit">{{isOverdue ? 'Closed' : 'Submit'}}</button>
   </view>
 </view>
+</block>

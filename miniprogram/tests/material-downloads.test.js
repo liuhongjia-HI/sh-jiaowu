@@ -4,7 +4,7 @@ function pageFixture(request, wxMock = {}) {
   const requestPath = require.resolve('../utils/request'); const pagePath = require.resolve('../pages/material-downloads/index');
   delete require.cache[pagePath]; require.cache[requestPath] = { id: requestPath, filename: requestPath, loaded: true, exports: { request } };
   let definition; global.Page = value => { definition = value; };
-  global.wx = { showToast() {}, showModal() {}, ...wxMock };
+  global.wx = { getStorageSync: () => "student-token", showToast() {}, showModal() {}, ...wxMock };
   global.getApp = () => ({ globalData: { webBaseUrl: 'https://school.example' } });
   require(pagePath);
   const page = { data: JSON.parse(JSON.stringify(definition.data)), setData(value) { Object.assign(this.data, value); } };

@@ -208,10 +208,10 @@ test("home page does not bounce a returning visitor back into onboarding", () =>
   assert.equal(page.data.onboardingRedirected, false);
 });
 
-test("visitor home keeps an add-student path without forcing login", () => {
+test("visitor home offers an explicit path to login", () => {
   const template = fs.readFileSync(path.join(__dirname, "../pages/home/index.wxml"), "utf8");
   assert.match(template, /wx:if="\{\{visitorMode\}\}"/);
-  assert.match(template, /bindtap="goAddStudent"/);
+  assert.match(template, /bindtap="goLogin"/);
 });
 
 test("home page does not route an authenticated student to parent onboarding", () => {
@@ -729,4 +729,18 @@ test("recommendations rotate at most two subjects and stop when hidden", () => {
   assert.ok(stopped > 0);
   assert.equal(page.recommendationRotationTimer, null);
  } finally { global.setInterval=originalSet; global.clearInterval=originalClear; }
+});
+
+test("visitor can always open Starline and the public article even if configured as a page", () => {
+  const template = fs.readFileSync(path.join(__dirname, "../pages/home/index.wxml"), "utf8");
+  assert.match(template, /url="\/pages\/starline-intro\/index"/);
+  const url = "https://mp.weixin.qq.com/s/article";
+  const calls = [];
+  const page = loadHomePage(() => assert.fail(), {
+    navigateTo: args => calls.push(args.url),
+    openOfficialAccountArticle(args) { calls.push(args.url); args.fail(); }
+  });
+  page.data.promoBanners = [{ id: 1, linkType: "page", linkValue: url }];
+  page.handlePromoBannerTap({ currentTarget: { dataset: { id: 1 } } });
+  assert.deepEqual(calls, [url, "/pages/starline-intro/index"]);
 });

@@ -15,7 +15,11 @@ function loadAnswerPage(requestImpl, wxMock) {
     loaded: true,
     exports: { request: requestImpl }
   };
-  global.wx = wxMock;
+  global.wx = { ...wxMock, getStorageSync(key) {
+    if (key === "starline_token") return "token-abc";
+    if (key === "starline_student_id") return wxMock.getStorageSync(key) || "student-a";
+    return wxMock.getStorageSync(key);
+  } };
   global.Page = (definition) => pages.push(definition);
   require(pagePath);
   const definition = pages[0];
@@ -118,7 +122,7 @@ test("answer page builds submission payload from selected option and text answer
     ]
   });
   assert.equal(page.data.saving, true);
-  assert.deepEqual(calls.find((item) => item[0] === "removeStorageSync"), ["removeStorageSync", "starline_homework_draft_hw-answer-001"]);
+  assert.deepEqual(calls.find((item) => item[0] === "removeStorageSync"), ["removeStorageSync", "starline_homework_draft_v2:student-a:hw-answer-001"]);
   assert.deepEqual(calls.find((item) => item[0] === "navigateTo"), ["navigateTo", "/pages/result/index?id=sub-answer-001"]);
 });
 
@@ -275,4 +279,30 @@ test("uncertain submission keeps its request ID across page reload; success clea
   second.setData(data);second.submit();await flushPromises();
   assert.equal(requests[0].requestId,requests[1].requestId);
   assert.equal(storage['starline_submission_request_child-b_hw-retry'],undefined);
+});
+
+test("a saved draft follows its student and never imports unowned legacy answers", async () => {
+  const storage = { starline_homework_draft_same: { answers: [{ questionId: "q", choice: "legacy" }] } };
+  async function open(id) {
+    storage.starline_student_id = id;
+    const page = loadAnswerPage(async url => url.includes("/homework/") ?
+      { questions: [{ id: "q", type: "judge", options: [] }] } : [], {
+      getStorageSync: key => storage[key], setStorageSync: (key, val) => storage[key] = val, showToast() {}
+    });
+    page.onLoad({ id: "same" });
+    await flushPromises();
+    return page;
+  }
+  const first = await open("a");
+  assert.ok(!first.data.questions[0].choice);
+  first.data.questions[0].choice = "正确";
+  first.saveDraft();
+  first.onUnload();
+  const other = await open("b");
+  assert.ok(!other.data.questions[0].choice);
+  other.onUnload();
+  const again = await open("a");
+  assert.equal(again.data.questions[0].choice, "正确");
+  assert.ok(storage.starline_homework_draft_same);
+  again.onUnload();
 });

@@ -1,3 +1,4 @@
+const studentPage = require("../../utils/student-page");
 const { request } = require("../../utils/request");
 
 const STATUS_LABELS = {
@@ -9,7 +10,7 @@ const STATUS_LABELS = {
   "暂无内容": "No content"
 };
 
-Page({
+studentPage({
   data: {
     course: {},
     materials: [],

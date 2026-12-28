@@ -1,10 +1,13 @@
+<include src="../../templates/guest.wxml" />
+<block wx:if="{{!guestAccess}}">
 <view class="me-page" style="padding-top: {{statusBarHeight}}px;">
   <view wx:if="{{loading}}" class="page-state">Syncing learning progress...</view>
 
   <view wx:elif="{{!me}}" class="login-state">
-    <view class="login-title">You are not logged in</view>
+    <view class="login-title">Could not load your profile</view>
     <view class="login-desc">{{emptyMessage}}</view>
-    <button class="primary-button" bindtap="goLogin">Log In</button>
+    <button class="primary-button" bindtap="loadMe">Try Again</button>
+    <button class="button light" bindtap="signOut">Log Out</button>
   </view>
 
   <view wx:else class="me-shell">
@@ -37,7 +40,6 @@
       <view class="customer-copy" bindtap="copyCustomerId" role="button">
         <text>Customer ID · {{customer.customerId}}</text><text class="customer-action">Copy</text>
       </view>
-      <button wx:if="{{customer.needsVerification}}" open-type="getPhoneNumber" bindgetphonenumber="verifyWechat" class="customer-verify" disabled="{{verifying || switchingStudentId}}" loading="{{verifying}}">Verify WeChat identity</button>
     </view>
 
     <view wx:if="{{studentAccounts.length}}" class="student-switcher">
@@ -91,6 +93,8 @@
       </view>
     </view>
 
+    <button class="button light" bindtap="signOut">Log Out</button>
+
     <view wx:if="{{profileEditing}}" class="profile-modal-mask" bindtap="toggleProfileEdit">
       <view class="profile-modal" catchtap="stopModalTap">
         <view class="profile-modal-head">
@@ -141,3 +145,4 @@
     </view>
   </view>
 </view>
+</block>

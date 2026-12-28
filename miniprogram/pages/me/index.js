@@ -1,15 +1,14 @@
+const studentPage = require("../../utils/student-page");
 const { refreshNoticeBadge } = require("../../utils/notice-badge");
-const { request } = require("../../utils/request");
+const { request, logout } = require("../../utils/request");
 const { subjectLabel } = require("../../utils/subject");
 const { gradeLabel } = require("../../utils/grade");
 const { showPhoneAuthFailed, isCancel } = require("../../utils/phone-auth");
 
-const demo = require("../../utils/demo");
 
-Page({
+studentPage({
   data: {
     customer: {},
-    verifying: false,
     statusBarHeight: 0,
     loading: true,
     studentAccounts: [],
@@ -28,7 +27,7 @@ Page({
     savingBasicProfile: false,
     profileEditing: false,
     profileEditText: "Edit",
-    emptyMessage: "Log in to sync learning records and teacher feedback.",
+    emptyMessage: "Check your connection and try again.",
     me: null,
     home: null,
     continueCourse: null,
@@ -88,7 +87,7 @@ Page({
         this.loadCustomer();
       })
       .catch((error) => {
-        const message = error.message || "Log in to sync learning records and teacher feedback.";
+        const message = error.message || "Check your connection and try again.";
         if (options.silent && this.data.me) {
           wx.showToast({ title: error.message || "Failed to update learning records", icon: "none" });
           return;
@@ -101,10 +100,9 @@ Page({
       });
   },
   loadCustomer() {
-    if (this.data.verifying) return;
     const revision = this.customerRevision = (this.customerRevision || 0) + 1;
     const app = getApp();
-    this.setData({ customer: {}, verifying: false });
+    this.setData({ customer: {} });
     if (!app.customerStatus) return;
     app.customerStatus().then((customer) => {
       if (revision === this.customerRevision) this.setData({ customer });
@@ -112,23 +110,6 @@ Page({
   },
   copyCustomerId() {
     if (this.data.customer.customerId) wx.setClipboardData({ data: this.data.customer.customerId });
-  },
-  verifyWechat(event) {
-    if (this.data.verifying || this.data.switchingStudentId || !this.data.customer.needsVerification) return;
-    const phoneCode = event.detail && event.detail.code;
-    if (!phoneCode) return showPhoneAuthFailed("Verification needs WeChat phone authorization. You can still use My learning.");
-    const revision = this.customerRevision;
-    this.setData({ verifying: true });
-    demo.verify(phoneCode).then((customer) => {
-      if (revision !== this.customerRevision) return;
-      if (!customer || customer.needsVerification || customer.customerId !== this.data.customer.customerId) throw new Error();
-      this.setData({ customer, verifying: false });
-      wx.showToast({ title: "WeChat verified", icon: "success" });
-    }).catch(() => {
-      if (revision !== this.customerRevision) return;
-      this.setData({ verifying: false });
-      showPhoneAuthFailed("Could not verify this WeChat account. Check your linked phone number and try again.");
-    });
   },
   loadStudentAccounts() {
     request("/student/accounts", { silent: true }).then((accounts) => {
@@ -138,7 +119,7 @@ Page({
   switchStudent(event) {
     const studentId = event.currentTarget.dataset.studentId;
     const account = (this.data.studentAccounts || []).find((item) => item.studentId === studentId);
-    if (this.data.verifying || !studentId || !account || !account.canSwitch || account.active || this.data.switchingStudentId) return;
+    if (!studentId || !account || !account.canSwitch || account.active || this.data.switchingStudentId) return;
     this.setData({ switchingStudentId: studentId });
     request(`/student/accounts/${studentId}/switch`, { method: "POST", data: {} }).then((result) => {
       wx.setStorageSync("starline_token", result.token);
@@ -192,8 +173,13 @@ Page({
       .catch((error) => wx.showToast({ title: error.message || "Submission failed. Please try again.", icon: "none" }))
       .then(() => this.setData({ addingStudent: false }));
   },
-  goLogin() {
-    wx.navigateTo({ url: "/pages/login/index" });
+  signOut() {
+    wx.showModal({
+      title: "Log out of Starline?",
+      content: "You can log in again to access your learning records.",
+      confirmText: "Log Out",
+      success: ({ confirm }) => { if (confirm) logout(); }
+    });
   },
   handlePrimaryAction() {
     this.navigateByAction(this.data.primaryTask.action);

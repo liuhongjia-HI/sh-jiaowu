@@ -15,7 +15,7 @@ function loadSchedulePage(requestImpl, wxMock = {}) {
     loaded: true,
     exports: { request: requestImpl }
   };
-  global.wx = wxMock;
+  global.wx = { getStorageSync: () => "student-token", ...wxMock };
   global.Page = (definition) => pages.push(definition);
   require(pagePath);
   const definition = pages[0];

@@ -1,3 +1,5 @@
+<include src="../../templates/guest.wxml" />
+<block wx:if="{{!guestAccess}}">
 <view class="notice-detail-page">
   <view wx:if="{{loading}}" class="detail-state">Loading…</view>
   <view wx:elif="{{error}}" class="card detail-state">
@@ -26,3 +28,4 @@
     <button wx:if="{{!materials.length}}" class="btn" bindtap="openRelated">View details</button>
   </block>
 </view>
+</block>

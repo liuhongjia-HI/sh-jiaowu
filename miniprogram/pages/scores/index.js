@@ -1,7 +1,8 @@
+const studentPage = require("../../utils/student-page");
 const { request } = require("../../utils/request");
 const { subjectLabel } = require("../../utils/subject");
 
-Page({
+studentPage({
   data: {
     loading: true,
     emptyMessage: "Your scores will appear here after exercises or assessments.",

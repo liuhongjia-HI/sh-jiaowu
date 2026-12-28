@@ -2,8 +2,9 @@
   <view class="onboarding-hero">
     <view class="brand-mark">S</view>
     <view class="eyebrow">Welcome to Starline</view>
-    <view class="hero-title">Support your child's learning<br />step by step</view>
+    <view class="hero-title">For Starline students and parents</view>
     <view class="hero-subtitle">Add a student to access courses, exercises, scores, and teacher feedback.</view>
+    <button class="skip-button" bindtap="skipForNow">Explore First</button>
     <view class="hero-illustration" aria-hidden="true">
       <view class="illustration-orbit"></view>
       <view class="illustration-card"></view>
@@ -27,7 +28,6 @@
     <view class="card-subtitle">Enter the student's details and link your phone to access learning content.</view>
     <button class="primary-button" bindtap="goAddStudent">Add Student</button>
     <button class="secondary-button" bindtap="goBindStudent">Link Existing Student</button>
-    <button class="skip-button" bindtap="skipForNow">Explore First</button>
   </view>
 
   <view class="help-copy">Need help? Contact your teacher or school office.</view>

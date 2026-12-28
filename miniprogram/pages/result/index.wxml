@@ -1,3 +1,5 @@
+<include src="../../templates/guest.wxml" />
+<block wx:if="{{!guestAccess}}">
 <view class="hero">
   <view class="eyebrow">{{taskTitle}}</view>
   <view class="hero-title">{{resultTitle}}</view>
@@ -22,3 +24,4 @@
     <button class="button" bindtap="goStudy">Continue Learning</button>
   </view>
 </view>
+</block>

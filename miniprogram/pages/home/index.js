@@ -323,7 +323,16 @@ Page({
     if (!banner || banner.linkType === "none" || !banner.linkValue) {
       return;
     }
-    if (banner.linkType === "page") {
+    if (/^https:\/\/mp\.weixin\.qq\.com\/s(?:\/|\?)/i.test(banner.linkValue)) {
+      const showIntro = () => wx.navigateTo({ url: "/pages/starline-intro/index" });
+      if (wx.openOfficialAccountArticle) {
+        wx.openOfficialAccountArticle({ url: banner.linkValue, fail: showIntro });
+      } else {
+        showIntro();
+      }
+      return;
+    }
+    if (banner.linkType === "page" && banner.linkValue.startsWith("/pages/")) {
       navigateByPath(banner.linkValue);
       return;
     }
@@ -434,9 +443,6 @@ Page({
   },
   goLogin() {
     wx.navigateTo({ url: "/pages/login/index" });
-  },
-  goAddStudent() {
-    wx.navigateTo({ url: "/pages/parent-onboarding/index" });
   },
   goOpen() {
     if (!this.data.home) {

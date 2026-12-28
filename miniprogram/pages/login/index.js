@@ -1,7 +1,6 @@
 const {
   request,
-  LOGIN_RETURN_KEY = "starline_after_login",
-  completeLoginRedirect = () => {}
+  LOGIN_RETURN_KEY = "starline_after_login"
 } = require("../../utils/request");
 const {
   showPhoneAuthFailed,
@@ -41,7 +40,6 @@ Page({
   },
   onUnload() {
     this.loginCancelled = true;
-    completeLoginRedirect();
     wx.removeStorageSync(LOGIN_RETURN_KEY);
     if (wx.setStorageSync) {
       wx.setStorageSync("starline_onboarding_seen", "1");
@@ -101,6 +99,11 @@ Page({
         request("/auth/wechat-login", { method: "POST", data })
           .then((result) => {
             if (this.loginCancelled) return;
+            if (result.needsSelection) {
+              this.promptStudentSelection(result.candidates || [], data, "/auth/wechat-login");
+              return;
+            }
+            if (!result.token) return;
             wx.setStorageSync("starline_token", result.token);
             if (result.user && result.user.studentId) {
               wx.setStorageSync(STUDENT_SELECTION_KEY, result.user.studentId);
@@ -142,26 +145,14 @@ Page({
     if (this.loginCancelled) return;
     const detail = event.detail || {};
     if (isCancel(detail)) {
-      wx.showModal({
-        title: "Phone authorization cancelled",
-        content: "Continue filling in your details, or return home and link your account later.",
-        confirmText: "Home",
-        cancelText: "Edit",
-        success: ({ confirm }) => {
-          if (confirm) {
-            this.leaveLogin();
-          }
-        }
-      });
-      return;
-    }
-    if (!this.validateProfile()) {
+      this.leaveLogin();
       return;
     }
     if (!detail.code) {
       showPhoneAuthFailed();
       return;
     }
+    if (!this.validateProfile()) return;
     wx.login({
       success: (res) => {
         if (this.loginCancelled) return;
@@ -185,7 +176,6 @@ Page({
   },
   leaveLogin() {
     this.loginCancelled = true;
-    completeLoginRedirect();
     wx.removeStorageSync(LOGIN_RETURN_KEY);
     if (wx.setStorageSync) {
       wx.setStorageSync("starline_onboarding_seen", "1");
@@ -242,17 +232,26 @@ Page({
           return;
         }
         this.doLogin({ ...payload, selectedStudentId: picked.studentId }, path);
+      },
+      fail: (error) => {
+        if (this.loginCancelled) return;
+        if (isCancel(error)) this.leaveLogin();
+        else wx.showToast({ title: "Could not show students. Try again.", icon: "none" });
       }
-      // fail：家长取消选择，不做任何事，允许重新点击登录按钮。
     });
   }
 });
 
 function resumeAfterLogin() {
-  completeLoginRedirect();
   const destination = wx.getStorageSync ? wx.getStorageSync(LOGIN_RETURN_KEY) : "";
   if (destination && wx.removeStorageSync) {
     wx.removeStorageSync(LOGIN_RETURN_KEY);
+  }
+  const pages = typeof getCurrentPages === "function" ? getCurrentPages() : [];
+  const previous = pages[pages.length - 2];
+  if (previous && previous.data && (previous.data.guestAccess || previous.data.authRequired)) {
+    wx.navigateBack({ delta: 1, fail: () => wx.switchTab({ url: "/pages/home/index" }) });
+    return;
   }
   const pagePath = String(destination || "").split("?")[0];
   if (!pagePath.startsWith("/pages/") || pagePath === "/pages/login/index") {

@@ -1,0 +1,8 @@
+<view class="section" wx:if="{{guestAccess}}">
+  <view class="empty-card guest-access">
+    <view class="title">Student access</view>
+    <view class="sub">Log in to access your personal learning content.</view>
+    <button class="button" bindtap="openStudentLogin">Log In</button>
+    <navigator class="guest-link" url="/pages/home/index" open-type="switchTab">Browse Home</navigator>
+  </view>
+</view>

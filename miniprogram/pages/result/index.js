@@ -1,6 +1,7 @@
+const studentPage = require("../../utils/student-page");
 const { request } = require("../../utils/request");
 
-Page({
+studentPage({
   data: {
     taskTitle: "Results",
     resultTitle: "Well done! 🎉",

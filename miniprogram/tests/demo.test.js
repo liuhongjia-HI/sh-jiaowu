@@ -46,22 +46,16 @@ function harness(route, respond) {
   return { app, page, storage, actions, calls };
 }
 
-test("old token renews once, first verification uses fresh WeChat credentials only", async () => {
-  let verified = false;
-  const { page, calls, storage } = harness("me", (path, reply, req) => {
+test("old token renews once without phone verification", async () => {
+  const { page, calls, storage } = harness("me", (path, reply) => {
     if (path === "auth/wechat-login") return reply({ token: "new" });
-    if (path === "student/demo/status") return reply({ customerId: storage.starline_token === "new" ? "A" : "", needsVerification: true });
-    assert.equal(path, "student/demo/verify");
-    assert.deepEqual(req.data, { code: "fresh", phoneCode: "phone" });
-    verified = true;
-    reply({ customerId: "A", needsVerification: false, canDemo: false });
+    assert.equal(path, "student/demo/status");
+    return reply({ customerId: storage.starline_token === "new" ? "A" : "", canDemo: false });
   });
   page.loadCustomer();
   await tick();
-  assert.ok(page.data.customer.needsVerification);
-  page.verifyWechat({ detail: { code: "phone" } });
-  await tick();
-  assert.ok(verified);
+  assert.equal(page.data.customer.customerId, "A");
+  assert.equal(page.verifyWechat, undefined);
   assert.equal(calls.filter((c) => c.path === "auth/wechat-login").length, 1);
   assert.equal(page.data.customer.canDemo, false);
   assert.equal(storage.starline_token, "new");

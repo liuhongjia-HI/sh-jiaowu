@@ -52,8 +52,9 @@
     <view class="study-empty">
       <view class="study-empty-art">✨</view>
       <view class="study-empty-title">Bind a student to start</view>
-      <view class="study-empty-sub">Browse learning content first. After binding a student, you can view teacher-prepared content, progress, and feedback.</view>
-      <button class="button" bindtap="goLogin">Bind student</button>
+      <view class="study-empty-sub">Log in to view courses and progress, or explore Starline without an account.</view>
+      <button class="button" bindtap="goLogin">Log In</button>
+      <navigator class="guest-link" url="/pages/starline-intro/index">Explore Starline ›</navigator>
     </view>
   </view>
   <view wx:elif="{{error}}" class="study-section">
