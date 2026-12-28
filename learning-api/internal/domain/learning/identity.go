@@ -60,10 +60,12 @@ type AuthResult struct {
 }
 
 type StudentAccount struct {
-	StudentID string `json:"studentId"`
-	Name      string `json:"name"`
-	Grade     string `json:"grade"`
-	Active    bool   `json:"active"`
+	// 仅当前会话确认未关注时提供公众号主页入口，不返回用户的微信标识。
+	OfficialAccountToFollow string `json:"officialAccountToFollow,omitempty"`
+	StudentID               string `json:"studentId"`
+	Name                    string `json:"name"`
+	Grade                   string `json:"grade"`
+	Active                  bool   `json:"active"`
 	// Status 为“正常”或“待审核”。待审核的学生会展示在家长名下，
 	// 但不能切换进入，直到管理员在学生管理中审核通过。
 	Status    string `json:"status"`

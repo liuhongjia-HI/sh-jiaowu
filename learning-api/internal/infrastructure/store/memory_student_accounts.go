@@ -42,6 +42,12 @@ func (s *MemoryStore) studentAccountsUnlocked(principal learning.Principal) ([]l
 	// 只要当前会话有家长身份，即使名下只有一个孩子也返回这一个账号。
 	// 小程序据此始终展示“当前查看”与“添加学生”入口，而不是把单孩子家庭藏起来。
 	if principal.GuardianID != "" {
+		for i := range accounts {
+			if accounts[i].Active {
+				accounts[i].OfficialAccountToFollow = s.officialAccountToFollow(principal)
+				break
+			}
+		}
 		return accounts, nil
 	}
 	// 关系表还没建起来就走手机号兜底。关系只在登录那一刻写入，而小程序只要
