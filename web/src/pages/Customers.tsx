@@ -1,6 +1,6 @@
 import { ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Input, Modal, Popover, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Input, Modal, Popover, Select, Space, Table, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { getData, postData, putData } from '../services/http';
 
@@ -11,7 +11,6 @@ type Customer = {
   students: { name: string; grade: string }[];
   firstLoginAt: string;
   lastLoginAt: string;
-  verification: 'verified' | 'pending' | 'invalid';
   isCourseAdmin: boolean;
   canGrant: boolean;
   reason: string;
@@ -21,13 +20,12 @@ type Customer = {
 };
 type CustomerPage = { items: Customer[]; total: number };
 type Feedback = { type: 'success' | 'error' | 'warning'; message: string };
-const defaults = { source: 'all', keyword: '', identity: '', verification: '', page: 1, pageSize: 20 };
+const defaults = { source: 'all', keyword: '', identity: '', page: 1, pageSize: 20 };
 const identity = (row: Customer) => row.isCourseAdmin ? '小程序管理员' : '普通用户';
 const customerUrl = (row: Customer) => '/customers/' + encodeURIComponent(row.customerId);
 const students = (row: Customer) => (row.students || []).map(student => [student.name, student.grade].filter(Boolean).join(' · '));
 const statusSummary = (row: Customer) =>
-  [row.customerId, identity(row), row.changedBy, row.changedAt].filter(Boolean).join(' · ');
-const verificationLabels = { verified: '已核验', pending: '待核验', invalid: '身份异常' };
+  [row.nickname || row.maskedPhone || row.customerId, identity(row), row.changedBy, row.changedAt].filter(Boolean).join(' · ');
 
 export default function Customers() {
   const [filters, setFilters] = useState(defaults);
@@ -36,7 +34,6 @@ export default function Customers() {
   const [checking, setChecking] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>();
-  const history = filters.source === 'history';
 
   // 搜索可能包含完整手机号，仅通过请求体传递，不保存在地址栏或本地存储。
   const list = useQuery({
@@ -58,7 +55,7 @@ export default function Customers() {
   }
   function reset() {
     setKeyword('');
-    search({ ...defaults, source: filters.source });
+    search(defaults);
   }
 
   async function review(row: Customer) {
@@ -115,35 +112,12 @@ export default function Customers() {
   }
 
   const busy = !!checking || saving;
-  function explainVerification(row: Customer) {
-    Modal.info({
-      title: '设置管理员前需要核验微信身份',
-      content: <Space direction="vertical">
-        <strong>{row.nickname || '未设置昵称'} · {row.maskedPhone || '未记录手机号'}</strong>
-        <div>请本人用该微信登录小程序，进入 Me，点击 Verify WeChat identity 完成核验。若已核验，直接刷新即可。</div>
-        <div>刷新后请核对客户编号，再确认授权。</div>
-      </Space>,
-      okText: '刷新列表',
-      closable: true,
-      onOk: () => {
-        if (history) search({ source: 'all', verification: '', identity: '' });
-        else if (filters.verification) search({ verification: '' });
-        else void list.refetch();
-      }
-    });
-  }
-  const action = selected?.isCourseAdmin ? '取消管理员' : '设为小程序管理员';
-  const hasFilter = !!(filters.keyword || filters.identity || filters.verification);
+  const action = selected?.isCourseAdmin ? '取消管理员' : '设为管理员';
+  const hasFilter = !!(filters.keyword || filters.identity);
 
   return (
     <div>
       <Card>
-        <Tabs activeKey={filters.source}
-          items={[{ key: 'all', label: '全部用户' }, { key: 'registered', label: '已登录客户' }, { key: 'history', label: '历史绑定' }]}
-          onChange={source => search({ source, identity: '', verification: '' })}
-          tabBarExtraContent={<Button icon={<ReloadOutlined />} loading={list.isFetching} disabled={busy}
-            onClick={() => { setFeedback(undefined); void list.refetch(); }}>刷新</Button>}
-        />
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
           <Space wrap>
             <Space.Compact style={{ width: 378, maxWidth: '100%' }}>
@@ -152,28 +126,25 @@ export default function Customers() {
                 onClear={() => search({ keyword: '' })} onPressEnter={() => search({})} />
               <Button aria-label="查询" onClick={() => search({})}>查询</Button>
             </Space.Compact>
-            {!history && <>
-              <Select aria-label="身份" style={{ width: 155 }} value={filters.identity} onChange={identity => search({ identity })}
-                options={[{ value: '', label: '全部身份' }, { value: 'normal', label: '普通用户' }, { value: 'admin', label: '小程序管理员' }]} />
-              <Select aria-label="核验状态" style={{ width: 140 }} value={filters.verification} onChange={verification => search({ verification })}
-                options={[{ value: '', label: '全部核验状态' }, ...Object.entries(verificationLabels).map(([value, label]) => ({ value, label }))]} />
-            </>}
+            <Select aria-label="身份" style={{ width: 155 }} value={filters.identity} onChange={identity => search({ identity })}
+              options={[{ value: '', label: '全部身份' }, { value: 'normal', label: '普通用户' }, { value: 'admin', label: '小程序管理员' }]} />
+            <Button icon={<ReloadOutlined />} loading={list.isFetching} disabled={busy}
+              onClick={() => { setFeedback(undefined); void list.refetch(); }}>刷新</Button>
             <Button type="text" onClick={reset}>清除筛选</Button>
             <Typography.Text type="secondary">共 {list.data ? total : '—'} 人</Typography.Text>
           </Space>
           {feedback && <Alert showIcon type={feedback.type} message={feedback.message} />}
           {list.isError ? <Alert showIcon type="error" message="客户列表加载失败，已保留筛选条件。" action={<Button onClick={() => void list.refetch()}>重试</Button>} /> :
-            <Table<Customer> size="middle" loading={list.isFetching} scroll={{ x: history ? 680 : 890 }}
-              rowKey="key" dataSource={(list.data?.items ?? []).map((row, index) => ({ ...row, key: row.customerId || 'history-' + index }))}
+            <Table<Customer> size="middle" loading={list.isFetching} scroll={{ x: 850 }}
+              rowKey="customerId" dataSource={list.data?.items ?? []}
               locale={{ emptyText: <Empty description={hasFilter ? '没有符合筛选条件的客户' : '暂无客户'} /> }}
               pagination={{ current: filters.page, pageSize: filters.pageSize, total, hideOnSinglePage: true, showSizeChanger: true,
                 onChange: (page, pageSize) => setFilters({ ...filters, page, pageSize }) }}
               columns={[
-                { title: history ? '昵称 / 手机号' : '客户信息', width: 230, render: (_, row) => (
+                { title: '客户信息', width: 230, render: (_, row) => (
                   <div style={{ overflowWrap: 'anywhere' }}>
                     <strong>{row.nickname || '未设置昵称'}</strong>
                     <div>{row.maskedPhone || '未记录手机号'}</div>
-                    {row.customerId && <div><Typography.Text type="secondary" style={{ wordBreak: 'break-all' }} copyable>{row.customerId}</Typography.Text></div>}
                   </div>
                 ) },
                 { title: '关联学生', width: 160, render: (_, row) => {
@@ -183,23 +154,14 @@ export default function Customers() {
                     <Button type="link" size="small" style={{ height: 'auto', whiteSpace: 'normal', textAlign: 'left' }}><span>{names[0]}<br/>共 {names.length} 人</span></Button>
                   </Popover>;
                 } },
-                { title: history ? '核验状态' : '身份 / 核验状态', width: 137, render: (_, row) => (
-                  <Space direction="vertical" size={4}>
-                    {!history && (row.isCourseAdmin ? <Tag color="blue">{identity(row)}</Tag> : row.customerId ? identity(row) : '历史绑定')}
-                    <Tag color={row.verification === 'verified' ? 'green' : 'orange'}>{verificationLabels[row.verification] || '待核验'}</Tag>
-                  </Space>
-                ) },
-                { title: '最近登录 / 首次记录登录', width: 185, hidden: history, render: (_, row) => (
-                  !row.customerId ? <Typography.Text type="secondary">未记录</Typography.Text> : <div>{row.lastLoginAt || '未记录'}<div><Typography.Text type="secondary">{row.firstLoginAt || '未记录'}</Typography.Text></div></div>
-                ) },
+                { title: '身份', width: 137, render: (_, row) => row.isCourseAdmin ? <Tag color="blue">{identity(row)}</Tag> : identity(row) },
+                { title: '最近登录', width: 185, render: (_, row) => row.lastLoginAt || <Typography.Text type="secondary">未记录</Typography.Text> },
                 { title: '操作', width: 175, fixed: 'right', render: (_, row) => {
                   if (!row.customerId || (!row.isCourseAdmin && !row.canGrant)) {
-                    return row.verification === 'pending'
-                      ? <Button size="small" disabled={busy} onClick={() => explainVerification(row)}>设置前核验</Button>
-                      : <Typography.Text type="secondary">{row.reason || '微信关联待核实'}</Typography.Text>;
+                    return <Typography.Text type="secondary">{row.reason || '暂无有效关联'}</Typography.Text>;
                   }
                   return <Button size="small" danger={row.isCourseAdmin} disabled={busy} loading={checking === row.customerId} onClick={() => void review(row)}>
-                    {row.isCourseAdmin ? '取消管理员' : '设为小程序管理员'}
+                    {row.isCourseAdmin ? '取消管理员' : '设为管理员'}
                   </Button>;
                 } }
               ]} />}
@@ -214,7 +176,7 @@ export default function Customers() {
           <div>关联学生　{students(selected).join('、') || '暂无关联'}</div>
           <Alert type="warning" showIcon message={selected.isCourseAdmin
             ? '取消后将恢复原有学习权限。已下载到设备的文件不能收回。'
-            : '该微信可查看所有年级和班型的已发布课程，并下载允许下载的资料。权限持续有效，直到取消。确认设置？'} />
+            : '该微信可查看所有年级和班型的已发布课程，并下载允许下载的资料。取消管理员或绑定失效后，演示权限将关闭。'} />
         </Space>}
       </Modal>
     </div>

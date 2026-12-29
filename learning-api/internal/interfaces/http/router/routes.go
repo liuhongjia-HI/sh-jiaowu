@@ -272,7 +272,6 @@ func registerSuperRoutes(api *gin.RouterGroup, service *learningapp.Service, tok
 func registerStudentRoutes(api *gin.RouterGroup, service *learningapp.Service, tokens *auth.TokenManager, h *handler.LearningHandler) {
 	g := api.Group("/student", middleware.AuthRequired(tokens, service, learning.RoleStudent))
 	g.GET("/demo/status", h.DemoStatus)
-	g.POST("/demo/verify", h.VerifyCustomer)
 	h.RegisterDemoContent(g.Group("/demo"))
 	g.GET("/home", h.StudentHome)
 	g.POST("/material-downloads/selection", h.MaterialDownloadSelection)

@@ -5,7 +5,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"starline/learning-api/internal/domain/learning"
 	"starline/learning-api/internal/interfaces/http/middleware"
-	"strings"
 )
 
 func customerResponse(c *gin.Context, v any, err error) {
@@ -59,18 +58,5 @@ func (h *LearningHandler) SetCourseAdmin(c *gin.Context) {
 func (h *LearningHandler) DemoStatus(c *gin.Context) {
 	p, _ := middleware.CurrentPrincipal(c)
 	v, e := h.service.Customers().DemoStatus(p)
-	customerResponse(c, v, e)
-}
-func (h *LearningHandler) VerifyCustomer(c *gin.Context) {
-	var req struct {
-		Code      string `json:"code"`
-		PhoneCode string `json:"phoneCode"`
-	}
-	if c.ShouldBindJSON(&req) != nil || strings.TrimSpace(req.Code) == "" || strings.TrimSpace(req.PhoneCode) == "" {
-		BadRequest(c, "请重新核验微信身份")
-		return
-	}
-	p, _ := middleware.CurrentPrincipal(c)
-	v, e := h.service.Customers().VerifyCustomer(p, req.Code, req.PhoneCode)
 	customerResponse(c, v, e)
 }

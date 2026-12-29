@@ -365,7 +365,6 @@ func (s *MemoryStore) LoginWithWechatCode(req learning.WechatLoginRequest) (lear
 	wechatResolver := s.wechatResolver
 	wechatSessionResolver := s.wechatSessionResolver
 	appID := s.miniAppID
-	verifiedPhone := req.Phone == "" && req.PhoneCode != "" && s.phoneResolver != nil
 	phoneResolver := s.phoneResolver
 	s.mu.Unlock()
 	openID, unionID, err := resolveWechatSession(wechatResolver, wechatSessionResolver, req.Code)
@@ -403,11 +402,7 @@ func (s *MemoryStore) LoginWithWechatCode(req learning.WechatLoginRequest) (lear
 		}
 	}
 	if err == nil && appID != "" && appID == s.miniAppID && wechatSessionResolver != nil {
-		phone := ""
-		if verifiedPhone {
-			phone = req.Phone
-		}
-		result1 = s.recordCustomerLogin(result1, openID, phone, req.SignCustomerSession)
+		result1 = s.recordCustomerLogin(result1, openID, req.SignCustomerSession)
 	}
 	return result1, err
 }

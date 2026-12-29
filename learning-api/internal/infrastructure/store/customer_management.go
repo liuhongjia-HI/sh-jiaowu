@@ -11,7 +11,7 @@ import (
 
 func beijingLogin(value string) string {
 	t, err := time.Parse(customerTime, value)
-	if err != nil {
+	if err != nil || value == unknownLogin {
 		return ""
 	}
 	return t.In(time.FixedZone("CST", 8*3600)).Format("2006-01-02 15:04:05")
@@ -19,7 +19,7 @@ func beijingLogin(value string) string {
 
 func (s *MemoryStore) customerView(c customer, keyword string) (learning.Customer, bool) {
 	g, children, ok := s.customerFamily(c.open)
-	item := learning.Customer{CustomerID: c.id, Nickname: g.Nickname, Students: []learning.CustomerStudent{}, FirstLoginAt: beijingLogin(c.first), LastLoginAt: beijingLogin(c.last), IsCourseAdmin: c.admin, StateTag: c.tag, ChangedBy: c.changedBy, ChangedAt: c.changedAt}
+	item := learning.Customer{CustomerID: c.id, Nickname: g.Nickname, Students: []learning.CustomerStudent{}, FirstLoginAt: beijingLogin(c.first), LastLoginAt: beijingLogin(c.last), IsCourseAdmin: c.admin, StateTag: s.customerDigest("customer-state-v1", c.app, c.id, c.open, g.ID, g.Phone, c.guardian, c.tag), ChangedBy: c.changedBy, ChangedAt: c.changedAt}
 	if item.Nickname == "" {
 		item.Nickname = g.Name
 	}
@@ -36,21 +36,12 @@ func (s *MemoryStore) customerView(c customer, keyword string) (learning.Custome
 		match = match || strings.Contains(strings.ToLower(child.Name), keyword)
 	}
 	switch {
-	case !ok || c.guardian != "" && (c.guardian != g.ID || c.tag == ""):
-		item.Verification = "invalid"
-		item.Reason = "微信关联待核实或没有在读学生"
-	case c.id == "":
-		item.Verification = "pending"
-		item.Reason = "请用该微信重新登录小程序，完成后刷新"
-	case c.guardian == "":
-		item.Verification = "pending"
-		item.Reason = "请在小程序「我的」中核验微信身份"
+	case !ok || len(c.open) > 128 || len(c.app) > 64 || (c.guardian != "" && (c.guardian != g.ID || c.tag == "")):
+		item.Reason = "暂无有效的在读学生关联"
+	case !demoEnabled():
+		item.Reason = "课程演示功能未开启"
 	default:
-		item.Verification = "verified"
-		item.CanGrant = !c.admin && demoEnabled()
-		if !demoEnabled() && !c.admin {
-			item.Reason = "课程演示功能未开启"
-		}
+		item.CanGrant = !c.admin
 	}
 	return item, match
 }
@@ -99,12 +90,18 @@ func (s *MemoryStore) customerList(source, id string) ([]customer, error) {
 			seen[c.open] = true
 		}
 		if source == "history" {
-			list = nil
+			history := list[:0]
+			for _, c := range list {
+				if c.last == unknownLogin {
+					history = append(history, c)
+				}
+			}
+			list = history
 		}
 		add := func(open string) {
 			if !seen[open] && !strings.HasPrefix(open, "demo-") && open != "bootstrap-super" {
 				seen[open] = true
-				list = append(list, customer{open: open})
+				list = append(list, customer{id: s.wechatCustomerID(open), app: s.miniAppID, open: open, first: unknownLogin, last: unknownLogin})
 			}
 		}
 		for _, g := range s.guardians {
@@ -116,7 +113,7 @@ func (s *MemoryStore) customerList(source, id string) ([]customer, error) {
 	}
 	sort.Slice(list, func(i, j int) bool {
 		a, b := list[i], list[j]
-		if a.id == "" && b.id == "" {
+		if a.last == unknownLogin && b.last == unknownLogin {
 			return a.open < b.open
 		}
 		if a.last == b.last {
@@ -146,7 +143,7 @@ func (s *MemoryStore) SearchCustomers(q learning.CustomerSearch) (learning.Custo
 			continue
 		}
 		item, match := s.customerView(c, q.Keyword)
-		if !match || q.Verification != "" && item.Verification != q.Verification {
+		if !match || q.Source == "registered" && c.last == unknownLogin {
 			continue
 		}
 		if out.Total >= (q.Page-1)*q.PageSize && len(out.Items) < q.PageSize {
@@ -169,11 +166,29 @@ func (s *MemoryStore) customerDetailLocked(id string) (learning.Customer, error)
 	if err != nil {
 		return learning.Customer{}, err
 	}
+	if len(rows) == 0 {
+		if c, ok := s.historicalCustomer(id); ok {
+			v, _ := s.customerView(c, "")
+			return v, nil
+		}
+	}
 	if len(rows) != 1 {
 		return learning.Customer{}, learning.ErrCustomerMissing
 	}
 	v, _ := s.customerView(rows[0], "")
 	return v, nil
+}
+
+// Only a guardian binding can become an administrator. A users-only
+// historical entry remains visible but cannot be granted access.
+func (s *MemoryStore) historicalCustomer(id string) (customer, bool) {
+	for _, g := range s.guardians {
+		open := g.OpenID
+		if s.miniAppID != "" && open != "" && !strings.HasPrefix(open, "demo-") && open != "bootstrap-super" && s.wechatCustomerID(open) == id {
+			return customer{id: id, app: s.miniAppID, open: open, first: unknownLogin, last: unknownLogin}, true
+		}
+	}
+	return customer{}, false
 }
 
 func (s *MemoryStore) SetCourseAdmin(operator, id, tag string, enabled bool) (learning.Customer, error) {
@@ -182,6 +197,12 @@ func (s *MemoryStore) SetCourseAdmin(operator, id, tag string, enabled bool) (le
 	err := persistentMutationError(s, func(w *MemoryStore) error {
 		w.customerWrite = func(tx *sql.Tx) error {
 			c, e := w.customerByID(tx, id)
+			historical := errors.Is(e, learning.ErrCustomerMissing)
+			if historical && enabled {
+				if candidate, ok := w.historicalCustomer(id); ok {
+					c, e = candidate, nil
+				}
+			}
 			if e != nil {
 				return e
 			}
@@ -191,14 +212,29 @@ func (s *MemoryStore) SetCourseAdmin(operator, id, tag string, enabled bool) (le
 			if c.admin == enabled {
 				return nil
 			}
-			if c.tag != tag {
+			view, _ := w.customerView(c, "")
+			if view.StateTag != tag {
 				return learning.ErrCustomerConflict
 			}
 			detail := "取消小程序管理员，恢复普通学习权限"
 			if enabled {
-				view, _ := w.customerView(c, "")
+				g, _, _ := w.customerFamily(c.open)
+				c.guardian = g.ID
 				if !view.CanGrant || !w.liveCustomerLink(tx, c, nil) {
 					return learning.ErrCustomerDenied
+				}
+				if historical && tx != nil {
+					// A concurrent login may have created the same identity. Never
+					// overwrite a different ID or binding using an old confirmation.
+					_, err := tx.Exec(`INSERT INTO mini_program_customers (id,app_id,open_id,first_login_at,last_login_at,updated_at)
+ VALUES (?,?,?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE id=id`, c.id, c.app, c.open, unknownLogin, unknownLogin)
+					if err != nil {
+						return err
+					}
+					stored, err := w.customerByID(tx, id)
+					if err != nil || stored.open != c.open || stored.admin || stored.guardian != "" {
+						return learning.ErrCustomerConflict
+					}
 				}
 				detail = "设为小程序管理员，开放已发布课程演示"
 			}

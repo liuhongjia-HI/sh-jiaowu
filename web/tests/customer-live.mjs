@@ -17,9 +17,9 @@ try {
     localStorage.setItem('starline_admin_token', token);
     localStorage.setItem('starline_admin_user', user);
   }, { token: process.env.CUSTOMER_TEST_ROOT, user: process.env.CUSTOMER_TEST_USER });
-  const check = async status => {
+  const check = async (status, token = process.env.CUSTOMER_TEST_STUDENT) => {
     const response = await fetch(target + '/api/student/demo/options', {
-      headers: { Authorization: 'Bearer ' + process.env.CUSTOMER_TEST_STUDENT }
+      headers: { Authorization: 'Bearer ' + token }
     });
     expect(response.status).toBe(status);
   };
@@ -28,16 +28,41 @@ try {
   const input = page.getByPlaceholder(/手机号或尾四位/);
   await input.fill(process.env.CUSTOMER_TEST_ID);
   await input.press('Enter');
-  const row = page.getByRole('row').filter({ hasText: process.env.CUSTOMER_TEST_ID });
+  await expect(page.locator('tbody tr[data-row-key]')).toHaveCount(1);
+  const row = page.locator('tbody tr[data-row-key="' + process.env.CUSTOMER_TEST_ID + '"]');
   await check(403);
-  await row.getByRole('button', { name: '设为小程序管理员' }).click();
+  await row.getByRole('button', { name: '设为管理员' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '确认设置' }).click();
   await expect(row.getByRole('button', { name: '取消管理员' })).toBeEnabled();
   await check(200);
   await row.getByRole('button', { name: '取消管理员' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '确认取消' }).click();
-  await expect(row.getByRole('button', { name: '设为小程序管理员' })).toBeEnabled();
+  await expect(row.getByRole('button', { name: '设为管理员' })).toBeEnabled();
   await check(403);
+
+  await input.fill(process.env.CUSTOMER_TEST_HISTORY);
+  await input.press('Enter');
+  const legacy = page.getByRole('row').filter({ hasText: '小林' });
+  await expect(legacy).toContainText('未记录');
+  await expect(legacy).not.toContainText(/核验|历史绑定/);
+  await legacy.getByRole('button', { name: '设为管理员' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认设置' }).click();
+  await expect(legacy.getByRole('button', { name: '取消管理员' })).toBeEnabled();
+  await check(403);
+  const login = await fetch(target + '/api/auth/wechat-login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: 'legacy' })
+  });
+  const { data } = await login.json();
+  expect(data.user.customerId).toBe(await legacy.getAttribute('data-row-key'));
+  await check(200, data.token);
+  await page.reload();
+  await input.fill(process.env.CUSTOMER_TEST_HISTORY);
+  await input.press('Enter');
+  await expect(legacy).not.toContainText('未记录');
+  await legacy.getByRole('button', { name: '取消管理员' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认取消' }).click();
+  await expect(legacy.getByRole('button', { name: '设为管理员' })).toBeEnabled();
+  await check(403, data.token);
 } finally {
   await browser?.close();
   await vite.close();

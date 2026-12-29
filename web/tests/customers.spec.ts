@@ -9,7 +9,7 @@ async function setup(page: Page, role = 'super_admin') {
   const row = {
     customerId: 'mp-12345678900123456789001234567890', nickname: '向阳', maskedPhone: '138****0123',
     students: [{ name: '李晨', grade: '四年级' }, { name: '李浩', grade: '七年级' }],
-    firstLoginAt: '2026-09-01 09:12:34', lastLoginAt: '2026-12-12 12:34:56', verification: 'verified',
+    firstLoginAt: '2026-09-01 09:12:34', lastLoginAt: '2026-12-12 12:34:56',
     isCourseAdmin: false, canGrant: true, reason: '', stateTag: 'initial', changedAt: '', changedBy: ''
   };
   const calls = { searches: 0, writes: 0, reads: 0, outcome: 'ok', source: '', keyword: '', row };
@@ -28,8 +28,8 @@ async function setup(page: Page, role = 'super_admin') {
       calls.source = body.source;
       calls.keyword = body.keyword;
       if (calls.outcome === 'refresh-error' && calls.writes) return route.fulfill({ status: 503 });
-      const old = { ...row, customerId: '', students: [], nickname: '老客户', verification: 'pending', canGrant: false, isCourseAdmin: false };
-      const registered = [row, { ...row, customerId: 'pending', students: [], verification: 'pending', nickname: '', canGrant: false, isCourseAdmin: false }];
+      const old = { ...row, customerId: 'legacy', students: [{ name: '小禾', grade: '五年级' }], lastLoginAt: '', firstLoginAt: '', nickname: '老客户', canGrant: true, isCourseAdmin: false };
+      const registered = [row, { ...row, customerId: 'pending', students: [], nickname: '', canGrant: false, isCourseAdmin: false }];
       const items = body.source === 'history' ? [old] : body.source === 'all' ? [...registered, old] : registered;
       data = { items, total: items.length };
     }
@@ -49,7 +49,6 @@ async function setup(page: Page, role = 'super_admin') {
       if (calls.outcome === 'conflict') return route.fulfill({ status: 409 });
       row.isCourseAdmin = !row.isCourseAdmin;
       row.canGrant = false;
-      row.verification = 'invalid';
       if (calls.outcome === 'lost') return route.abort();
       data = row;
     }
@@ -71,12 +70,12 @@ test('超级管理员通过客户编号、学生和脱敏手机号核对，异�
   await page.getByRole('button', { name: /李晨.*共 2 人/ }).click();
   await expect(page.getByText('李浩 · 七年级')).toBeVisible();
   await page.getByText('未设置昵称').click();
-  await page.getByRole('button', { name: '设为小程序管理员' }).click();
+  await page.getByRole('row').filter({ hasText: '向阳' }).getByRole('button', { name: '设为管理员' }).click();
   const modal = page.getByRole('dialog');
   await expect(modal).toContainText(calls.row.customerId);
   await expect(modal).toContainText('李浩');
   await expect(modal).toContainText('138****0123');
-  await expect(modal).toContainText('直到取消');
+  await expect(modal).toContainText('绑定失效');
   await page.screenshot({ path: testInfo.outputPath('confirm.png'), animations: 'disabled' });
   await modal.getByRole('button', { name: '确认设置' }).click();
   await expect(page.getByText(/已保存。.*16:32:15/)).toBeVisible();
@@ -85,9 +84,6 @@ test('超级管理员通过客户编号、学生和脱敏手机号核对，异�
   await modal.getByText('确认取消').click();
   await expect(page.getByText(/已保存。.*普通用户/)).toBeVisible();
   expect(calls.writes).toBe(2);
-  await page.getByRole('tab', { name: '历史绑定' }).click();
-  await expect(page.getByText('老客户')).toBeVisible();
-  await expect(page.getByRole('button', { name: '设为小程序管理员' })).toHaveCount(0);
 });
 
 for (const [outcome, expected] of [
@@ -96,7 +92,7 @@ for (const [outcome, expected] of [
   test('保存后核对状态，不自动重复提交 ' + outcome, async ({ page }) => {
     const calls = await setup(page);
     calls.outcome = outcome;
-    await page.getByRole('button', { name: '设为小程序管理员' }).click();
+    await page.getByRole('row').filter({ hasText: '向阳' }).getByRole('button', { name: '设为管理员' }).click();
     await page.getByRole('button', { name: '确认设置' }).click();
     await expect(page.getByText(expected)).toBeVisible();
     expect(calls.writes).toBe(1);
@@ -111,9 +107,9 @@ test('校区管理员不可见且直接进入被拒绝', async ({ page }) => {
   expect(calls.searches).toBe(0);
 });
 
-test('默认合并历史与已登录客户，浏览和查看核验指引都不授权', async ({ page }, testInfo) => {
+test('默认合并历史与已登录客户，直接提供管理员操作', async ({ page }, testInfo) => {
   const calls = await setup(page);
-  await expect(page.getByRole('tab', { name: '全部用户' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText(/核验|历史绑定/)).toHaveCount(0);
   const old = page.getByRole('row').filter({ hasText: '老客户' });
   await expect(old).toContainText('未记录');
   await expect(page.getByText('向阳')).toBeVisible();
@@ -123,13 +119,8 @@ test('默认合并历史与已登录客户，浏览和查看核验指引都不�
   const refresh = page.getByRole('button', { name: '刷新' });
   await expect(query).toHaveCSS('color', await refresh.evaluate(button => getComputedStyle(button).color));
   await page.screenshot({ path: testInfo.outputPath('all.png'), animations: 'disabled' });
-  await old.getByRole('button', { name: '设置前核验' }).click();
-  await expect(page.getByRole('dialog')).toContainText('Verify WeChat identity');
-  await page.getByRole('dialog').getByRole('button', { name: '刷新列表' }).click();
-  await expect.poll(() => calls.searches).toBeGreaterThan(1);
+  await expect(old.getByRole('button', { name: '设为管理员' })).toBeEnabled();
   expect(calls.reads + calls.writes).toBe(0);
-  await page.getByRole('tab', { name: '已登录客户' }).click();
-  await expect(old).toHaveCount(0);
   await page.getByPlaceholder(/手机号或尾四位/).fill('0123');
   await query.click();
   await expect.poll(() => calls.keyword).toBe('0123');

@@ -7,7 +7,6 @@ type CustomerRepository interface {
 	CustomerDetail(string) (learning.Customer, error)
 	SetCourseAdmin(operator, id, tag string, enabled bool) (learning.Customer, error)
 	DemoStatus(learning.Principal) (learning.DemoStatus, error)
-	VerifyCustomer(learning.Principal, string, string) (learning.DemoStatus, error)
 }
 
 func (s *Service) Customers() CustomerRepository { return s.auth.(CustomerRepository) }

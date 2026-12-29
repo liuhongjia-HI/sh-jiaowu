@@ -1,9 +1,11 @@
 package store
 
 import (
-	"crypto/rand"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
@@ -133,9 +135,9 @@ func (s *MemoryStore) customerFamily(open string) (learning.Guardian, []learning
 	return g, children, len(children) > 0
 }
 
-func (s *MemoryStore) customerMatches(c customer, p learning.Principal, phone string) bool {
+func (s *MemoryStore) customerMatches(c customer, p learning.Principal) bool {
 	g, children, ok := s.customerFamily(c.open)
-	if !ok || g.ID != p.GuardianID || p.AuthMethod != "wechat" || !hasRole(p.Roles, learning.RoleStudent) || (phone != "" && g.Phone != phone) {
+	if !ok || g.ID != p.GuardianID || p.AuthMethod != "wechat" || !hasRole(p.Roles, learning.RoleStudent) {
 		return false
 	}
 	for _, child := range children {
@@ -274,23 +276,33 @@ func (s *MemoryStore) invalidateCustomers(tx *sql.Tx, after *MemoryStore) error 
 	for _, c := range customers {
 		c.admin = false
 		c.guardian = ""
-		if err := after.saveCustomerState(tx, c, "系统", "绑定或账号失效，清除核验及演示权限"); err != nil {
+		if err := after.saveCustomerState(tx, c, "系统", "绑定或账号失效，清除演示权限"); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// A successful WeChat exchange alone records login, never phone ownership.
-func (s *MemoryStore) recordCustomerLogin(p learning.Principal, open, phone string, sign func(learning.Principal) error) learning.Principal {
+// Both login columns are NOT NULL. Reserve MySQL's minimum DATETIME for
+// historical identities until the first actual WeChat login.
+const unknownLogin = "1000-01-01 00:00:00.000"
+
+func (s *MemoryStore) customerDigest(parts ...string) string {
+	mac := hmac.New(sha256.New, []byte(s.wechatEncryptionKey))
+	_ = json.NewEncoder(mac).Encode(parts)
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+func (s *MemoryStore) wechatCustomerID(open string) string {
+	return "wx-" + s.customerDigest("customer-id-v1", s.miniAppID, open)
+}
+
+// Login records the WeChat identity. Only a super admin can grant access.
+func (s *MemoryStore) recordCustomerLogin(p learning.Principal, open string, sign func(learning.Principal) error) learning.Principal {
 	if len(s.miniAppID) > 64 || len(open) > 128 || strings.TrimSpace(open) == "" {
 		return p
 	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		return p
-	}
-	id := "wx-" + hex.EncodeToString(raw)
+	id := s.wechatCustomerID(open)
 	session := p
 	session.AuthMethod = "wechat"
 	err := persistentMutationError(s, func(w *MemoryStore) error {
@@ -299,7 +311,8 @@ func (s *MemoryStore) recordCustomerLogin(p learning.Principal, open, phone stri
 			if tx != nil {
 				_, err := tx.Exec(`INSERT INTO mini_program_customers (id,app_id,open_id,first_login_at,last_login_at,updated_at)
  VALUES (?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
- ON DUPLICATE KEY UPDATE last_login_at=GREATEST(last_login_at,UTC_TIMESTAMP(3)),updated_at=UTC_TIMESTAMP(3)`, id, w.miniAppID, open)
+ ON DUPLICATE KEY UPDATE first_login_at=IF(first_login_at=?,UTC_TIMESTAMP(3),first_login_at),
+ last_login_at=GREATEST(last_login_at,UTC_TIMESTAMP(3)),updated_at=UTC_TIMESTAMP(3)`, id, w.miniAppID, open, unknownLogin)
 				if err != nil {
 					return err
 				}
@@ -316,18 +329,13 @@ func (s *MemoryStore) recordCustomerLogin(p learning.Principal, open, phone stri
 						break
 					}
 				}
+				if c.first == unknownLogin {
+					c.first = now
+				}
 				c.last = now
 				w.localCustomers[c.id] = c
 			}
 			session.CustomerID = c.id
-			if phone != "" && c.guardian == "" && w.customerMatches(c, session, phone) {
-				c.guardian = session.GuardianID
-				if w.liveCustomerLink(tx, c, &session) {
-					if err := w.saveCustomerState(tx, c, "微信用户", "微信手机号核验通过"); err != nil {
-						return err
-					}
-				}
-			}
 			if sign != nil {
 				return sign(session)
 			}
@@ -357,60 +365,11 @@ func (s *MemoryStore) DemoStatus(p learning.Principal) (learning.DemoStatus, err
 		return out, err
 	}
 	out.CustomerID = c.id
-	if !s.customerMatches(c, p, "") {
+	if !s.customerMatches(c, p) {
 		return out, nil
 	}
-	out.NeedsVerification = c.guardian == ""
 	out.CanDemo = demoEnabled() && c.admin && c.guardian == p.GuardianID && s.liveCustomerLink(nil, c, &p)
 	return out, nil
-}
-
-func (s *MemoryStore) VerifyCustomer(p learning.Principal, code, phoneCode string) (learning.DemoStatus, error) {
-	var empty learning.DemoStatus
-	s.mu.Lock()
-	app, session, resolve := s.miniAppID, s.wechatSessionResolver, s.phoneResolver
-	s.mu.Unlock()
-	if app == "" || session == nil || resolve == nil || p.CustomerID == "" || p.AuthMethod != "wechat" || code == "" || phoneCode == "" {
-		return empty, learning.ErrCustomerDenied
-	}
-	open, _, err := session(code)
-	if err != nil {
-		return empty, learning.ErrCustomerDenied
-	}
-	phone, err := resolve(phoneCode)
-	if err != nil || phone == "" {
-		return empty, learning.ErrCustomerDenied
-	}
-	s.mu.Lock()
-	err = persistentMutationError(s, func(w *MemoryStore) error {
-		w.customerWrite = func(tx *sql.Tx) error {
-			c, e := w.customerByID(tx, p.CustomerID)
-			if e != nil {
-				return e
-			}
-			if c.app != app || c.open != open || !w.customerMatches(c, p, phone) {
-				return learning.ErrCustomerDenied
-			}
-			if c.guardian != "" && c.guardian != p.GuardianID {
-				return learning.ErrCustomerDenied
-			}
-			verified := c.guardian != ""
-			c.guardian = p.GuardianID
-			if !w.liveCustomerLink(tx, c, &p) {
-				return learning.ErrCustomerDenied
-			}
-			if verified {
-				return nil
-			}
-			return w.saveCustomerState(tx, c, "微信用户", "微信手机号核验通过")
-		}
-		return nil
-	})
-	s.mu.Unlock()
-	if err != nil {
-		return empty, err
-	}
-	return s.DemoStatus(p)
 }
 
 // In-memory identity writers can mutate directly without a SQL work copy.

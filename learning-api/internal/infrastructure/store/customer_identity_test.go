@@ -171,7 +171,7 @@ func customerHTTP(t *testing.T, dsn string) {
 			}
 		}
 		var events int
-		if e := s.db.QueryRow("SELECT COUNT(*) FROM operation_logs WHERE action=? AND target=?", customerAction, id).Scan(&events); e != nil || events != 4 {
+		if e := s.db.QueryRow("SELECT COUNT(*) FROM operation_logs WHERE action=? AND target=?", customerAction, id).Scan(&events); e != nil || events != 3 {
 			t.Fatal("concurrent grant was not idempotent", events, e)
 		}
 	} else if _, e = s.SetCourseAdmin("test", id, revoked.StateTag, true); e != nil {
@@ -190,16 +190,24 @@ func customerHTTP(t *testing.T, dsn string) {
 		}
 		call("GET", "/student/demo/options", login.Token, "", 403, nil)
 	}
-	call("POST", "/student/demo/verify", login.Token, `{"code":"b","phoneCode":"verified"}`, 403, nil)
-	call("POST", "/student/demo/verify", login.Token, `{"code":"a","phoneCode":"verified"}`, 200, nil)
 	call("GET", "/student/demo/options", login.Token, "", 403, nil)
 	if dsn != "" && os.Getenv("STARLINE_CUSTOMER_BROWSER") == "1" {
+		// Exercise the original entry with a second, historical binding.
+		s.miniAppID = ""
+		legacyPhone := "16" + nonce[7:]
+		s.phoneResolver = func(string) (string, error) { return legacyPhone, nil }
+		var legacy learning.AuthResult
+		call("POST", "/auth/wechat-login", "", `{"code":"legacy","phoneCode":"verified","studentName":"小林","grade":"五年级"}`, 200, &legacy)
+		s.miniAppID = nonce
+		if legacy.User.CustomerID != "" {
+			t.Fatal("unexpected registered customer")
+		}
 		api := httptest.NewServer(server)
 		defer api.Close()
 		user, _ := json.Marshal(admin)
 		cmd := exec.Command("node", "tests/customer-live.mjs")
 		cmd.Dir = "../../../../web"
-		cmd.Env = []string{"TMPDIR=" + os.TempDir(), "LANG=" + os.Getenv("LANG"), "USER=" + os.Getenv("USER"), "PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "CUSTOMER_TEST_API=" + api.URL, "CUSTOMER_TEST_ID=" + id, "CUSTOMER_TEST_ROOT=" + root, "CUSTOMER_TEST_USER=" + string(user), "CUSTOMER_TEST_STUDENT=" + login.Token}
+		cmd.Env = []string{"TMPDIR=" + os.TempDir(), "LANG=" + os.Getenv("LANG"), "USER=" + os.Getenv("USER"), "PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "CUSTOMER_TEST_API=" + api.URL, "CUSTOMER_TEST_ID=" + id, "CUSTOMER_TEST_ROOT=" + root, "CUSTOMER_TEST_USER=" + string(user), "CUSTOMER_TEST_STUDENT=" + login.Token, "CUSTOMER_TEST_HISTORY=" + legacyPhone}
 		if out, e := cmd.CombinedOutput(); e != nil {
 			t.Fatalf("customer browser: %v %s", e, out)
 		}
@@ -214,7 +222,7 @@ func TestCustomerUntrustedLogin(t *testing.T) {
 		t.Fatal(e)
 	}
 	v, _ := s.CustomerDetail(p.CustomerID)
-	if v.Verification != "pending" || v.IsCourseAdmin {
+	if s.localCustomers[p.CustomerID].guardian != "" || v.IsCourseAdmin {
 		t.Fatal("untrusted phone verified")
 	}
 	s.wechatSessionResolver = nil
@@ -275,7 +283,7 @@ func TestCustomerSiblingSwitchAndLocalBinding(t *testing.T) {
 		t.Fatal("failed signing recorded a customer", e)
 	}
 	history, e := s.SearchCustomers(learning.CustomerSearch{Source: "history", Keyword: "3333"})
-	if e != nil || history.Total != 1 || history.Items[0].CanGrant {
+	if e != nil || history.Total != 1 || history.Items[0].IsCourseAdmin {
 		t.Fatal("invalid history", e, history)
 	}
 }
@@ -297,6 +305,7 @@ func TestCustomerUnchangedInactiveFamilyDoesNotInvalidate(t *testing.T) {
 
 func TestCustomerDefaultIncludesHistoryWithoutGranting(t *testing.T) {
 	s := customerTestStore(t, "", "18888881111", "local")
+	t.Setenv("MINI_PROGRAM_DEMO_ENABLED", "true")
 	s.guardians = []learning.Guardian{{ID: "g1", OpenID: "A", Phone: "18888881111", AccountStatus: "正常", Nickname: "小禾家长"}}
 	s.guardianStudents = []learning.GuardianStudent{{GuardianID: "g1", StudentID: "s1", Status: learning.GuardianStudentActive}}
 	s.students = []learning.Student{{ID: "s1", Name: "小禾", Phone: "18888881111", AccountStatus: "正常"}}
@@ -310,11 +319,11 @@ func TestCustomerDefaultIncludesHistoryWithoutGranting(t *testing.T) {
 		return r.Items
 	}
 	initial := search(learning.CustomerSearch{}, 2)
-	if initial[0].Nickname != "小禾家长" || initial[0].CanGrant || initial[0].CustomerID != "" || initial[0].LastLoginAt != "" || initial[0].Verification != "pending" {
+	if initial[0].Nickname != "小禾家长" || !initial[0].CanGrant || initial[0].CustomerID == "" || initial[0].LastLoginAt != "" {
 		t.Fatal("historical row incorrectly identified")
 	}
 	search(learning.CustomerSearch{Source: "registered"}, 0)
-	search(learning.CustomerSearch{Source: "all", Keyword: "1111", Verification: "pending"}, 1)
+	search(learning.CustomerSearch{Source: "all", Keyword: "1111"}, 1)
 	search(learning.CustomerSearch{Identity: "admin"}, 0)
 	if len(s.localCustomers) != 0 {
 		t.Fatal("viewing history wrote customer data")
@@ -330,10 +339,58 @@ func TestCustomerDefaultIncludesHistoryWithoutGranting(t *testing.T) {
 	}
 	first := search(learning.CustomerSearch{Source: "all", PageSize: 1}, 2)
 	second := search(learning.CustomerSearch{Page: 2, PageSize: 1}, 2)
-	if len(first) != 1 || len(second) != 1 || first[0].CustomerID != p.CustomerID || first[0].CanGrant || second[0].CustomerID != "" {
+	if len(first) != 1 || len(second) != 1 || first[0].CustomerID != p.CustomerID || !first[0].CanGrant || first[0].IsCourseAdmin || second[0].CanGrant {
 		t.Fatal("invalid merged pagination or unverified login granted access")
 	}
 	search(learning.CustomerSearch{Source: "history"}, 1)
 	search(learning.CustomerSearch{Source: "registered"}, 1)
 	search(learning.CustomerSearch{Keyword: "小禾"}, 1)
+}
+
+func TestCustomerDirectHistory(t *testing.T) {
+	t.Setenv("MINI_PROGRAM_DEMO_ENABLED", "true")
+	app := time.Now().Format("150405.000000000")
+	phone := "17" + app[7:]
+	s := customerTestStore(t, os.Getenv("STARLINE_TEST_MYSQL_DSN"), phone, app)
+	// Simulate a binding created before customer tracking was enabled.
+	s.miniAppID = ""
+	old, err := s.LoginWithWechatCode(learning.WechatLoginRequest{Code: "legacy", PhoneCode: "verified", StudentName: "小禾", Grade: "四年级"})
+	if err != nil || old.CustomerID != "" {
+		t.Fatal("legacy login", err)
+	}
+	s.miniAppID = app
+	page, err := s.SearchCustomers(learning.CustomerSearch{Keyword: phone})
+	if err != nil || page.Total != 1 || !page.Items[0].CanGrant {
+		t.Fatal("history", err, page.Total)
+	}
+	v := page.Items[0]
+	if _, err = s.SetCourseAdmin("test", v.CustomerID, "stale", true); !errors.Is(err, learning.ErrCustomerConflict) {
+		t.Fatal("stale", err)
+	}
+	for _, enabled := range []bool{true, false, true} {
+		v, err = s.SetCourseAdmin("test", v.CustomerID, v.StateTag, enabled)
+		if err != nil || v.IsCourseAdmin != enabled || v.LastLoginAt != "" || v.FirstLoginAt != "" {
+			t.Fatal("historical change", err, v)
+		}
+	}
+	if status, _ := s.DemoStatus(old); status.CanDemo {
+		t.Fatal("legacy token authorized")
+	}
+	p, err := s.LoginWithWechatCode(learning.WechatLoginRequest{Code: "legacy"})
+	if err != nil || p.CustomerID != v.CustomerID {
+		t.Fatal("silent login", err)
+	}
+	if status, err := s.DemoStatus(p); err != nil || !status.CanDemo {
+		t.Fatal("missing grant", err)
+	}
+	page, err = s.SearchCustomers(learning.CustomerSearch{Keyword: phone})
+	if err != nil || page.Total != 1 || page.Items[0].FirstLoginAt == "" || page.Items[0].LastLoginAt == "" {
+		t.Fatal("first login", err)
+	}
+	if _, err = s.SetCourseAdmin("test", v.CustomerID, v.StateTag, false); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := s.DemoStatus(p); status.CanDemo {
+		t.Fatal("revoked session authorized")
+	}
 }
