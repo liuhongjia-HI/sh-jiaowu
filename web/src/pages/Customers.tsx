@@ -1,3 +1,5 @@
+import TrialCustomers from './TrialCustomers';
+import { Tabs } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Card, Empty, Input, Modal, Popover, Select, Space, Table, Tag, Typography } from 'antd';
@@ -28,6 +30,13 @@ const statusSummary = (row: Customer) =>
   [row.nickname || row.maskedPhone || row.customerId, identity(row), row.changedBy, row.changedAt].filter(Boolean).join(' · ');
 
 export default function Customers() {
+  return <Tabs destroyInactiveTabPane items={[
+    { key: 'identity', label: '客户与管理员', children: <CustomerIdentities /> },
+    { key: 'trial', label: '体验权限', children: <TrialCustomers /> }
+  ]} />;
+}
+
+function CustomerIdentities() {
   const [filters, setFilters] = useState(defaults);
   const [keyword, setKeyword] = useState('');
   const [selected, setSelected] = useState<Customer>();

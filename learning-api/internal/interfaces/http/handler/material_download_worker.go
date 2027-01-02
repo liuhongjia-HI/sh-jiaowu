@@ -148,7 +148,7 @@ func (w *MaterialDownloadWorker) generate(ctx context.Context, job learning.Mate
 	writer := zip.NewWriter(file)
 	names := map[string]bool{}
 	total := int64(0)
-	for _, item := range files {
+	for i, item := range files {
 		if ctx.Err() != nil {
 			_ = writer.Close()
 			return "", ctx.Err()
@@ -163,37 +163,15 @@ func (w *MaterialDownloadWorker) generate(ctx context.Context, job learning.Mate
 			_ = writer.Close()
 			return "", err
 		}
-		input, err := os.Open(stored)
+		trial := i < len(job.Items) && job.Items[i].TrialGrantID != ""
+		size, err := writeDownloadEntry(ctx, writer, item, stored, trial, total)
 		if err != nil {
 			_ = writer.Close()
 			return "", err
 		}
-		info, err := input.Stat()
-		if err != nil || !info.Mode().IsRegular() || item.Size > 0 && item.Size != info.Size() {
-			_ = input.Close()
-			_ = writer.Close()
-			return "", errors.New("原文件已变化")
-		}
-		total += info.Size()
-		if total > 2*1024*1024*1024 {
-			_ = input.Close()
-			_ = writer.Close()
-			return "", errors.New("下载包过大，请分批")
-		}
-		entry, err := writer.CreateHeader(&zip.FileHeader{Name: item.Name, Method: zip.Deflate})
-		if err != nil {
-			_ = input.Close()
-			_ = writer.Close()
-			return "", err
-		}
-		copied, err := io.Copy(entry, materialDownloadContextReader{ctx, io.LimitReader(input, info.Size()+1)})
-		closeErr := input.Close()
-		if err != nil || closeErr != nil || copied != info.Size() {
-			_ = writer.Close()
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "", errors.New("文件读取不完整")
+		total += size
+		if trial {
+			job.Items[i].Size = size
 		}
 	}
 	if ctx.Err() != nil {
@@ -243,6 +221,45 @@ func (w *MaterialDownloadWorker) generate(ctx context.Context, job learning.Mate
 		return "", err
 	}
 	return archive, nil
+}
+
+// 逐项清理学习版 PDF。水印服务失败时整个包失败，不回退到原件。
+func writeDownloadEntry(ctx context.Context, writer *zip.Writer, item learning.MaterialDownloadFile, stored string, trial bool, total int64) (int64, error) {
+	if trial {
+		protected, err := makeWatermarkedPDF(ctx, learning.FileAsset{PreviewPath: stored, WatermarkStampText: item.WatermarkStampText})
+		if err != nil {
+			return 0, err
+		}
+		defer os.Remove(protected)
+		stored = protected
+	}
+	input, err := os.Open(stored)
+	if err != nil {
+		return 0, err
+	}
+	info, err := input.Stat()
+	if err != nil || !info.Mode().IsRegular() || !trial && item.Size > 0 && item.Size != info.Size() {
+		_ = input.Close()
+		return 0, errors.New("原文件已变化")
+	}
+	if total+info.Size() > 2*1024*1024*1024 {
+		_ = input.Close()
+		return 0, errors.New("下载包过大，请分批")
+	}
+	entry, err := writer.CreateHeader(&zip.FileHeader{Name: item.Name, Method: zip.Deflate})
+	if err != nil {
+		_ = input.Close()
+		return 0, err
+	}
+	copied, err := io.Copy(entry, materialDownloadContextReader{ctx, io.LimitReader(input, info.Size()+1)})
+	closeErr := input.Close()
+	if err != nil || closeErr != nil || copied != info.Size() {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		return 0, errors.New("文件读取不完整")
+	}
+	return copied, nil
 }
 
 func (w *MaterialDownloadWorker) cleanup() {

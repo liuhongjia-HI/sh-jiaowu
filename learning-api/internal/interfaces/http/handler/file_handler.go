@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -262,11 +263,33 @@ func (h *LearningHandler) PreviewFile(c *gin.Context) {
 	c.File(asset.PreviewPath)
 }
 
+// 链接里的版本只用于比对。权限和当前版本始终由服务端重新计算。
+func currentStudentLink(c *gin.Context, link string) bool {
+	u, err := url.Parse(link)
+	return err == nil && link != "" && u.Query().Get("trialGrant") == c.Query("trialGrant")
+}
+
+func (h *LearningHandler) checkStudentMaterialFile(c *gin.Context, p learning.Principal, asset learning.FileAsset, download bool) bool {
+	m, err := h.service.StudentMaterial(p, c.Param("id"))
+	link := m.PreviewURL
+	if download {
+		link = m.DownloadURL
+	}
+	if err != nil || m.FileID != asset.ID || !currentStudentLink(c, link) {
+		Forbidden(c, "资料或访问权限已变化，请重新打开资料")
+		return false
+	}
+	return true
+}
+
 func (h *LearningHandler) StudentMaterialPreview(c *gin.Context) {
 	principal, _ := middleware.CurrentPrincipal(c)
 	asset, err := h.service.StudentMaterialPreviewFile(principal, c.Param("id"))
 	if err != nil {
 		BadRequest(c, err.Error())
+		return
+	}
+	if !h.checkStudentMaterialFile(c, principal, asset, false) {
 		return
 	}
 	if asset.PreviewStatus != "可预览" || asset.PreviewPath == "" {
@@ -283,6 +306,9 @@ func (h *LearningHandler) StudentMaterialPreview(c *gin.Context) {
 		return
 	}
 	defer os.Remove(watermarkedPath)
+	if !h.checkStudentMaterialFile(c, principal, asset, false) {
+		return
+	}
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("Content-Disposition", "inline; filename=\"secure-preview.pdf\"")
 	c.File(watermarkedPath)
@@ -294,6 +320,9 @@ func (h *LearningHandler) StudentMaterialPreviewPages(c *gin.Context) {
 	asset, err := h.service.StudentMaterialPreviewFile(principal, c.Param("id"))
 	if err != nil {
 		BadRequest(c, err.Error())
+		return
+	}
+	if !h.checkStudentMaterialFile(c, principal, asset, false) {
 		return
 	}
 	metadata := studentPreviewPagesMetadataWithPDFFallback(c.Request.Context(), asset)
@@ -389,6 +418,9 @@ func (h *LearningHandler) StudentMaterialPreviewPage(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
+	if !h.checkStudentMaterialFile(c, principal, asset, false) {
+		return
+	}
 	if asset.PreviewStatus != "可预览" {
 		BadRequest(c, previewUnavailableMessage(asset))
 		return
@@ -423,6 +455,9 @@ func (h *LearningHandler) StudentMaterialPreviewPage(c *gin.Context) {
 	defer os.Remove(imagePath)
 	if err := rasterizeWatermarkedPDFPage(c.Request.Context(), asset.PreviewPath, imagePath, page, asset.WatermarkStampText); err != nil {
 		secureWatermarkFailure(c, err)
+		return
+	}
+	if !h.checkStudentMaterialFile(c, principal, asset, false) {
 		return
 	}
 	c.Header("Cache-Control", "private, no-store")
@@ -467,7 +502,7 @@ func (h *LearningHandler) StudentMaterialDownload(c *gin.Context) {
 		Forbidden(c, err.Error())
 		return
 	}
-	if material.DownloadURL == "" && os.Getenv("PATH") != "" {
+	if !currentStudentLink(c, material.DownloadURL) {
 		log.Printf("event=student_material_download_denied material_id=%s user_id=%s student_id=%s reason=download_not_enabled", c.Param("id"), principal.UserID, principal.StudentID)
 		Forbidden(c, "当前资料仅支持在线预览")
 		return
@@ -492,6 +527,9 @@ func (h *LearningHandler) StudentMaterialDownload(c *gin.Context) {
 		return
 	}
 	defer os.Remove(watermarkedPath)
+	if !h.checkStudentMaterialFile(c, principal, asset, true) {
+		return
+	}
 	c.Header("Cache-Control", "private, no-store")
 	c.FileAttachment(watermarkedPath, studentWatermarkedFileName(asset.FileName))
 }
@@ -505,7 +543,7 @@ func (h *LearningHandler) StudentHomeworkDownload(c *gin.Context) {
 		Forbidden(c, err.Error())
 		return
 	}
-	if homework.DownloadURL == "" {
+	if !currentStudentLink(c, homework.DownloadURL) {
 		log.Printf("event=student_homework_download_denied homework_id=%s user_id=%s student_id=%s reason=download_not_enabled", c.Param("id"), principal.UserID, principal.StudentID)
 		Forbidden(c, "当前习题没有开放下载权限")
 		return
@@ -531,6 +569,11 @@ func (h *LearningHandler) StudentHomeworkDownload(c *gin.Context) {
 	}
 	defer os.Remove(watermarkedPath)
 	c.Header("Cache-Control", "private, no-store")
+	current, err := h.service.StudentHomework(principal, c.Param("id"))
+	if err != nil || current.FileID != asset.ID || !currentStudentLink(c, current.DownloadURL) {
+		Forbidden(c, "习题或访问权限已变化，请重新打开习题")
+		return
+	}
 	c.FileAttachment(watermarkedPath, studentWatermarkedHomeworkFileName(asset.FileName))
 }
 

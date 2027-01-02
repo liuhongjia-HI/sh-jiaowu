@@ -67,7 +67,7 @@ func TestStudentBatchDownloadSelectionOwnershipAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A JSON database roundtrip keeps the original guardian and student context.
-	raw, _ := json.Marshal(storedDownloadJob{job.GuardianID, job, job.OwnerID, job.ArchivePath, job.Items})
+	raw, _ := json.Marshal(storeDownloadJob(job))
 	var restored storedDownloadJob
 	if err = json.Unmarshal(raw, &restored); err != nil || restored.GuardianID != p.GuardianID || restored.Job.StudentID != p.StudentID {
 		t.Fatal("persisted task lost ownership")

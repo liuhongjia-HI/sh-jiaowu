@@ -57,6 +57,11 @@ func (h *LearningHandler) SetCourseAdmin(c *gin.Context) {
 }
 func (h *LearningHandler) DemoStatus(c *gin.Context) {
 	p, _ := middleware.CurrentPrincipal(c)
+	// Only a verified WeChat login can renew a legacy customer session.
+	if p.AuthMethod != "wechat" || p.GuardianID == "" {
+		customerResponse(c, gin.H{"canDemo": false}, nil)
+		return
+	}
 	v, e := h.service.Customers().DemoStatus(p)
 	customerResponse(c, v, e)
 }

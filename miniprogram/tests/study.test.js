@@ -277,3 +277,23 @@ test("history entry and materials respect loading, error and selected scope", ()
   assert.match(template, /courseScope === 'current' && materials\.length/);
   assert.match(template, /wx:elif="{{error}}"/);
 });
+
+test("targeted H trial stays alongside paid S and disappears on revocation", async () => {
+  const paid = { id: "paid-s", name: "Math S", subject: "数学", progress: 60 };
+  const trialCourses = [{ id: "trial-h", name: "Math H", subject: "数学", displayName: "Math",
+    trialLevel: "H", trialLessonCount: 2, trialSemester: "S1", trialPhase: "Q2" }];
+  const page = loadStudyPage(async url => url === "/student/favorites" ? [] : { courses: [paid], trialCourses });
+  const urls = [];
+  wx.navigateTo = ({url}) => urls.push(url);
+  page.loadStudy();
+  await flushPromises();
+  assert.deepEqual(page.data.visibleCourses.map(c => c.id), ["trial-h","paid-s"]);
+  assert.match(page.data.visibleCourses[0].displayMeta, /Class H/);
+  assert.equal(page.data.visibleCourses[0].accessLabel, "Trial");
+  page.goDetail({currentTarget:{dataset:{id:"trial-h"}}});
+  assert.deepEqual(urls, ["/pages/study-detail/index?id=trial-h"]);
+  trialCourses.length = 0;
+  page.onShow();
+  await flushPromises();
+  assert.deepEqual(page.data.visibleCourses.map(c => c.id), ["paid-s"]);
+});

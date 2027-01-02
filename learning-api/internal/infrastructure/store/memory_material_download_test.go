@@ -92,12 +92,11 @@ func TestMaterialDownloadSelectionAndStateRecovery(t *testing.T) {
 	if err := s.InvalidateMaterialDownload(p, job.ID); err != nil {
 		t.Fatal(err)
 	}
-	retry, err := s.RetryMaterialDownload(p, job.ID)
-	if err != nil || retry.CourseIDs[0] == "mutated" {
-		t.Fatalf("retry: %#v %v", retry, err)
+	next, err := s.RetryMaterialDownload(p, job.ID)
+	if err != nil || next.Scope.CourseIDs[0] == "mutated" {
+		t.Fatalf("retry: %#v %v", next, err)
 	}
-	next, err := s.CreateMaterialDownload(p, retry)
-	if err != nil || next.ID == job.ID {
+	if next.ID == job.ID {
 		t.Fatalf("regenerate: %#v %v", next, err)
 	}
 }

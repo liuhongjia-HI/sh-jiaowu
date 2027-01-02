@@ -6,8 +6,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -90,9 +88,8 @@ func TestAdminStudentManagementLifecycleThroughAPI(t *testing.T) {
 }
 
 func TestAdminTeachingContentAndFeedbackThroughAPI(t *testing.T) {
-	app := newTestApp(t)
+	app := newTestAppWithStorageRoot(t, t.TempDir())
 	defer app.close()
-	defer os.RemoveAll(filepath.Join("uploads"))
 	token := app.loginAdmin(t, "13800000004")
 
 	var course learning.Course

@@ -211,7 +211,22 @@ Page({
         const materials = Array.isArray(data) ? [] : (data.materials || []);
         const student = Array.isArray(data) ? {} : (data.student || {});
         const hasOpenedPackage = Array.isArray(student.openedPackages) && student.openedPackages.length > 0;
-        const mergedCourses = mergeStudyCourses(subjects, courses, favorites || []);
+        // Trial grants are keyed by course, never by subject. Keep an S and
+        // an H course side by side even when their display names match.
+        const regular = mergeStudyCourses(subjects, courses, favorites || []);
+        const trials = decorateCourses(data.trialCourses || [], favorites || []);
+        const trialIds = new Set(trials.map(item => item.id));
+        const mergedCourses = [
+          ...trials.map(item => {
+            const existing = regular.find(course => course.entryCourseId === item.id);
+            if (existing && existing.isOpened) return existing;
+            const label = [item.displayMeta, item.trialSemester, item.trialPhase,
+              item.trialLevel && `Class ${item.trialLevel}`].filter(Boolean).join(" · ");
+            return { ...item, accessLabel: "Trial", displayMeta: label,
+              displayName: item.trialLevel ? item.displayName : item.name || item.displayName };
+          }),
+          ...regular.filter(item => !trialIds.has(item.entryCourseId))
+        ];
         const decoratedHistory = decorateCourses(historyCourses.map((course) => ({ ...course, isOpened: true, displayName: course.name || course.displayName })), favorites || []);
         this.setData({
           courses: mergedCourses,

@@ -7,9 +7,14 @@
     <button class="detail-share" open-type="share" plain="true">↗</button>
   </view>
 
+  <view wx:if="{{loadError}}" class="detail-empty-line">
+    Unable to open this course. Check your connection or access.
+    <button bindtap="loadDetail">Try again</button>
+  </view>
+  <block wx:else>
   <view class="detail-summary">
     <view class="detail-summary-copy">
-      <view class="detail-status"><text>●</text> In Progress</view>
+      <view class="detail-status"><text>●</text> {{trial ? 'Trial' : 'In Progress'}}</view>
       <view class="detail-title">{{course.name || "Course"}}</view>
     </view>
     <view class="detail-book-art">📖</view>
@@ -40,5 +45,6 @@
     </view>
     <view class="detail-feedback-copy">Have insights or questions? Share your feedback</view>
   </view>
+  </block>
 </view>
 </block>

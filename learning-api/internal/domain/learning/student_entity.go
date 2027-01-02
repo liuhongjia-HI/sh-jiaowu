@@ -244,12 +244,16 @@ type StudentBatchDeleteRequest struct {
 
 type StudentCourseCard struct {
 	Course
-	DisplayName    string `json:"displayName,omitempty"`
-	Progress       int    `json:"progress"`
-	OpenedAt       string `json:"openedAt,omitempty"`
-	AvailableAt    string `json:"availableAt,omitempty"`
-	HighlightUntil string `json:"highlightUntil,omitempty"`
-	IsNew          bool   `json:"isNew"`
+	TrialLessonCount int    `json:"trialLessonCount,omitempty"`
+	TrialLevel       string `json:"trialLevel,omitempty"`
+	TrialSemester    string `json:"trialSemester,omitempty"`
+	TrialPhase       string `json:"trialPhase,omitempty"`
+	DisplayName      string `json:"displayName,omitempty"`
+	Progress         int    `json:"progress"`
+	OpenedAt         string `json:"openedAt,omitempty"`
+	AvailableAt      string `json:"availableAt,omitempty"`
+	HighlightUntil   string `json:"highlightUntil,omitempty"`
+	IsNew            bool   `json:"isNew"`
 }
 
 type GradeSubjectLevelsUpdateRequest struct {
@@ -292,6 +296,7 @@ type StudentStudyBoard struct {
 	Student        Student              `json:"student"`
 	Courses        []StudentCourseCard  `json:"courses"`
 	HistoryCourses []StudentCourseCard  `json:"historyCourses"`
+	TrialCourses   []StudentCourseCard  `json:"trialCourses"`
 	Materials      []Material           `json:"materials"`
 	Trial          StudentTrial         `json:"trial"`
 	Subjects       []StudentSubjectCard `json:"subjects"`

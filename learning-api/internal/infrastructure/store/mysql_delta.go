@@ -25,6 +25,7 @@ func persistStateDeltaTx(tx *sql.Tx, before, after *MemoryStore) error {
 		engagementRows,
 		businessNoticeRows,
 		trialRows,
+ trialLessonRows,
 	}
 	for _, build := range builders {
 		if err := syncPersistenceRows(tx, build(before), build(after)); err != nil {

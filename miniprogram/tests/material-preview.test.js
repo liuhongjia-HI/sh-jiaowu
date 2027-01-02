@@ -916,3 +916,37 @@ test("an unloaded lesson ignores its delayed content list", async () => {
   assert.deepEqual(page.data.tagItems, []);
   assert.equal(page.data.tagItemCountText, "0 items");
 });
+
+test("trial previews retain the chapter grant and print checks its own download URL", async () => {
+  const paths = [];
+  const menus = [];
+  const wxMock = baseWxMock({
+    downloadFile(opts) {
+      paths.push(opts.url);
+      opts.success({ statusCode: 200, tempFilePath: "local" });
+    },
+    openDocument(opts) { menus.push(opts.showMenu); opts.success(); }
+  });
+  const base = "/student/materials/trial";
+  const grant = "?trialGrant=chapter%2B1";
+  const page = loadMaterialPreviewPage(async path => {
+    if (path === base) return {
+      id: "trial", title: "Trial",
+      previewUrl: "/api" + base + "/preview" + grant,
+      downloadUrl: "/api" + base + "/download" + grant
+    };
+    if (path === base + "/preview/pages" + grant) return { imageMode: true, pageCount: 1 };
+    if (path === "/student/favorites") return [];
+    throw new Error("unexpected path " + path);
+  }, wxMock);
+  page.onLoad({ id: "trial" });
+  await flushPromises();
+  await flushPromises();
+  page.openSecurePreview();
+  await flushPromises();
+  await page.printMaterial();
+  assert.deepEqual(paths, ["/preview/pages/1", "/preview", "/download"].map(
+    suffix => "https://gate.example.com/api" + base + suffix + grant
+  ));
+  assert.deepEqual(menus, [false, true]);
+});

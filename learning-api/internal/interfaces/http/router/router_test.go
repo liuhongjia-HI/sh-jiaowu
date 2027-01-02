@@ -145,9 +145,8 @@ func TestStudentRecommendations(t *testing.T) {
 }
 
 func TestStudentAvatarUploadAndPublicReadThroughAPI(t *testing.T) {
-	app := newTestApp(t)
+	app := newTestAppWithStorageRoot(t, t.TempDir())
 	defer app.close()
-	defer os.RemoveAll(filepath.Join("uploads"))
 
 	// 1x1 PNG，验证服务端按真实图片内容校验，而不是只看文件扩展名。
 	pngData, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
@@ -202,9 +201,8 @@ func TestStudentAvatarUsesConfiguredPersistentStorageRoot(t *testing.T) {
 }
 
 func TestGuardianAvatarUploadAndProfileUpdateThroughAPI(t *testing.T) {
-	app := newTestApp(t)
+	app := newTestAppWithStorageRoot(t, t.TempDir())
 	defer app.close()
-	defer os.RemoveAll(filepath.Join("uploads"))
 
 	guardianToken := app.login(t, "/api/auth/wechat-login", map[string]string{
 		"code": "guardian-avatar-openid", "phone": "13900008888", "studentName": "小星", "schoolName": "星线小学", "grade": "五年级",
@@ -1375,7 +1373,7 @@ func TestStudentMaterialDownloadNeverFallsBackToOriginalFile(t *testing.T) {
 		t.Fatalf("teacher principal: %v", err)
 	}
 	material, err := app.store.CreateMaterial("英语老师", teacher, learning.MaterialUploadRequest{
-		Title: "学生下载水印测试", CourseID: "course-g05-english-s1-q1", LessonID: "course-g05-english-s1-q1-lesson-1",
+		Title: "学生下载水印测试", AllowDownload: true, CourseID: "course-g05-english-s1-q1", LessonID: "course-g05-english-s1-q1-lesson-1",
 		File: learning.FileAsset{
 			ID: "file-student-watermark-download", FileName: "lesson.pdf", FileSize: int64(len(original)), FileType: "PDF",
 			ContentType: "application/pdf", OriginalPath: source, PreviewPath: source, PreviewStatus: "可预览",

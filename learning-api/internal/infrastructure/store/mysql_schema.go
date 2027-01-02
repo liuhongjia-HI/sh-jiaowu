@@ -26,6 +26,17 @@ func (s *MemoryStore) ensurePersistenceSchema() error {
 		return err
 	}
 	statements := []string{
+		`CREATE TABLE IF NOT EXISTS customer_trial_lessons (
+  customer_id VARCHAR(64) NOT NULL,
+  guardian_id VARCHAR(64) NOT NULL,
+  student_id VARCHAR(64) NOT NULL,
+  course_id VARCHAR(64) NOT NULL,
+  lesson_id VARCHAR(64) NOT NULL,
+  grant_id VARCHAR(64) NOT NULL,
+  created_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (customer_id,guardian_id,student_id,course_id,lesson_id),
+  UNIQUE KEY uk_trial_grant (grant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
 		`CREATE TABLE IF NOT EXISTS teacher_material_reads (id VARCHAR(64) PRIMARY KEY, user_id VARCHAR(64) NOT NULL, material_id VARCHAR(64) NOT NULL, material_version VARCHAR(64) NOT NULL, UNIQUE KEY idx_teacher_material_read (user_id,material_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		`CREATE TABLE IF NOT EXISTS material_download_jobs (id VARCHAR(64) PRIMARY KEY, owner_id VARCHAR(64) NOT NULL, status VARCHAR(32) NOT NULL, payload LONGTEXT NOT NULL, KEY idx_material_download_owner (owner_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		`CREATE TABLE IF NOT EXISTS course_families (

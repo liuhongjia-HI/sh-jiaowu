@@ -24,6 +24,7 @@ func (s *MemoryStore) studentHomeUnlocked(principal learning.Principal) (learnin
 		return learning.StudentHome{}, errors.New("账号已停用，请联系老师或管理员")
 	}
 	stage := s.studentCourseStage()
+	grants := s.trialGrants(principal)
 	courses, _ := s.splitStudentCourses(student.ID, stage)
 	courseCards := make([]learning.StudentCourseCard, 0, len(courses))
 	for _, course := range courses {
@@ -37,8 +38,8 @@ func (s *MemoryStore) studentHomeUnlocked(principal learning.Principal) (learnin
 			IsNew:          access.IsNew,
 		})
 	}
-	materials := s.studentStageMaterials(principal, stage)
-	pendingHomework := slices.DeleteFunc(s.pendingHomeworkForPrincipal(principal), func(item learning.Homework) bool {
+	materials := s.studentStageMaterials(principal, stage, grants)
+	pendingHomework := slices.DeleteFunc(s.pendingHomeworkForPrincipal(principal, grants), func(item learning.Homework) bool {
 		rank := s.courseStageRank(item.CourseID, item.LearningSpaceID)
 		return rank != 0 && !stage.isCurrent(rank)
 	})
@@ -464,12 +465,14 @@ func (s *MemoryStore) studentStudyUnlocked(principal learning.Principal) (learni
 		return learning.StudentStudyBoard{}, errors.New("账号已停用，请联系老师或管理员")
 	}
 	stage := s.studentCourseStage()
+	grants := s.trialGrants(principal)
 	courses, history := s.splitStudentCourses(student.ID, stage)
 	return learning.StudentStudyBoard{
 		Student:        student,
 		Courses:        s.studyCourseCards(student.ID, courses),
 		HistoryCourses: s.studyCourseCards(student.ID, history),
-		Materials:      s.studentStageMaterials(principal, stage),
+		TrialCourses:   s.trialCourseCards(principal, grants),
+		Materials:      s.studentStageMaterials(principal, stage, grants),
 		Trial:          s.studentTrialUnlocked(student),
 		Subjects:       s.studentSubjectCards(student, stage, courses),
 	}, nil
@@ -494,8 +497,9 @@ func (s *MemoryStore) studyCourseCards(studentID string, courses []learning.Cour
 	return cards
 }
 
-func (s *MemoryStore) studentStageMaterials(principal learning.Principal, stage studentCourseStage) []learning.Material {
-	materials := slices.DeleteFunc(s.studentMaterialsForPrincipal(principal), func(item learning.Material) bool {
+func (s *MemoryStore) studentStageMaterials(principal learning.Principal, stage studentCourseStage, grants trialScope) []learning.Material {
+	visible := s.addTrialMaterials(principal, grants, s.studentMaterialsForPrincipal(principal), "")
+	materials := slices.DeleteFunc(visible, func(item learning.Material) bool {
 		rank := s.courseStageRank(item.CourseID, item.LearningSpaceID)
 		return rank != 0 && !stage.isCurrent(rank)
 	})
@@ -510,7 +514,7 @@ func (s *MemoryStore) studentTasksUnlocked(principal learning.Principal) ([]lear
 	if principal.StudentID == "" {
 		return nil, errors.New("student account is not bound")
 	}
-	homework := s.studentHomeworkForPrincipal(principal)
+	homework := s.addTrialHomework(principal, s.trialGrants(principal), s.studentHomeworkForPrincipal(principal), "")
 	tasks := make([]learning.StudentTask, 0, len(homework))
 	for _, item := range homework {
 		task := learning.StudentTask{Homework: item, StudentStatus: "待完成"}
@@ -540,8 +544,8 @@ func (s *MemoryStore) pendingHomeworkForStudent(studentID string) []learning.Hom
 	return out
 }
 
-func (s *MemoryStore) pendingHomeworkForPrincipal(principal learning.Principal) []learning.Homework {
-	homework := s.studentHomeworkForPrincipal(principal)
+func (s *MemoryStore) pendingHomeworkForPrincipal(principal learning.Principal, grants trialScope) []learning.Homework {
+	homework := s.addTrialHomework(principal, grants, s.studentHomeworkForPrincipal(principal), "")
 	out := make([]learning.Homework, 0, len(homework))
 	for _, item := range homework {
 		if _, ok := s.latestSubmission(principal.StudentID, item.ID); ok {

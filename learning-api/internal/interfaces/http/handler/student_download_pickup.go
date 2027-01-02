@@ -126,7 +126,7 @@ func (h *LearningHandler) ConfirmDownloadPickup(c *gin.Context) {
 		BadRequest(c, "二维码已过期，请刷新")
 		return
 	}
-	if current.Approved && (current.Principal.UserID != p.UserID || current.Principal.GuardianID != p.GuardianID) {
+	if current.Approved && (current.Principal.UserID != p.UserID || current.Principal.GuardianID != p.GuardianID || current.Principal.CustomerID != p.CustomerID) {
 		h.pickupMu.Unlock()
 		Forbidden(c, "该领取已确认")
 		return
@@ -143,6 +143,7 @@ func (h *LearningHandler) pickupPrincipal(c *gin.Context, item downloadPickup) (
 		return p, false
 	}
 	p.GuardianID = item.Principal.GuardianID
+	p.CustomerID, p.AuthMethod = item.Principal.CustomerID, item.Principal.AuthMethod
 	return p, true
 }
 func (h *LearningHandler) DownloadPickupStatus(c *gin.Context) {

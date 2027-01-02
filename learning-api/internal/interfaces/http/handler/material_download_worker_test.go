@@ -402,3 +402,21 @@ func TestMaterialDownloadTwoThousandEntriesRemainComplete(t *testing.T) {
 		t.Fatal("temporary files remain", err)
 	}
 }
+
+func TestTrialDownloadNeverFallsBackToUnprotectedPreview(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "preview.pdf")
+	if err := os.WriteFile(source, []byte("source"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "")
+	job := learning.MaterialDownloadJob{ID: "download-trial", Count: 1, Items: []learning.MaterialDownloadItem{{MaterialID: "m", TrialGrantID: "g"}}}
+	files := []learning.MaterialDownloadFile{{Name: "lesson.pdf", Path: source, Size: 6, WatermarkStampText: "student"}}
+	if path, err := NewMaterialDownloadWorker(nil, root).generate(context.Background(), job, files); path != "" || !errors.Is(err, errGhostscriptUnavailable) {
+		t.Fatalf("unexpected output %q %v", path, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "material-downloads"))
+	if err != nil || len(entries) != 0 {
+		t.Fatal("failed watermark left files", err)
+	}
+}

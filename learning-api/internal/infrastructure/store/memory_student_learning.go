@@ -63,49 +63,73 @@ func (s *MemoryStore) studentCourseDetailUnlocked(principal learning.Principal, 
 			}
 		}
 	}
+	regularAccess := found
+	grants := s.trialGrants(principal)
+	if !found && len(grants[courseID]) > 0 {
+		course, found = s.findCourse(courseID)
+	}
 	if !found {
 		return learning.StudentCourseDetail{}, errors.New("课程不存在或未开通")
 	}
 	materials := make([]learning.Material, 0)
-	for _, material := range s.studentMaterialsForPrincipal(principal) {
-		// 兼容历史讲义只保存 learning_space_id、未回填 course_id 的记录。
-		// 后台按学习空间展示这类讲义；详情页也必须使用同一关联规则，
-		// 否则后台能看到而小程序课程详情会漏掉。
-		if s.courseContentMatches(courseID, material.CourseID, material.LearningSpaceID) {
-			materials = append(materials, material)
+	homework := make([]learning.Homework, 0)
+	if regularAccess {
+		for _, material := range s.studentMaterialsForPrincipal(principal) {
+			// 兼容历史讲义只保存 learning_space_id、未回填 course_id 的记录。
+			// 后台按学习空间展示这类讲义；详情页也必须使用同一关联规则，
+			// 否则后台能看到而小程序课程详情会漏掉。
+			if s.courseContentMatches(courseID, material.CourseID, material.LearningSpaceID) {
+				materials = append(materials, material)
+			}
 		}
-	}
-	if len(materials) == 0 && s.studentCourseStage().isCurrent(s.courseStageRank(course.ID, course.LearningSpaceID)) {
-		if lessonID, ok := s.previewLessonForCourse(course); ok {
-			for _, material := range s.materials {
-				if (material.CourseID == courseID || material.LearningSpaceID == course.LearningSpaceID) && material.LessonID == lessonID && materialVisibleToStudents(material) {
-					materials = append(materials, material)
-				}
+		if len(materials) == 0 {
+			materials = append(materials, s.regularPreviewMaterials(principal, courseID, "")...)
+		}
+		for _, item := range s.studentHomeworkForPrincipal(principal) {
+			if s.courseContentMatches(courseID, item.CourseID, item.LearningSpaceID) {
+				homework = append(homework, item)
 			}
 		}
 	}
-	homework := make([]learning.Homework, 0)
-	for _, item := range s.studentHomeworkForPrincipal(principal) {
-		if s.courseContentMatches(courseID, item.CourseID, item.LearningSpaceID) {
-			homework = append(homework, item)
+	var trialLessonIDs []string
+	if len(grants[courseID]) > 0 {
+		for _, node := range course.Curriculum {
+			if grants[courseID][node.ID] != "" {
+				trialLessonIDs = append(trialLessonIDs, node.ID)
+			}
 		}
+		materials = s.addTrialMaterials(principal, grants, materials, courseID)
+		homework = s.addTrialHomework(principal, grants, homework, courseID)
+		course.MaterialNum, course.HomeworkNum = len(materials), len(homework)
 	}
 	// 课程目录展示该课程的全部已发布资料；权限只决定能否进入详情。
 	// 未开通的资料只返回标题和锁定状态，不返回 material_id，避免客户端绕过入口访问。
-	catalogMaterials := s.publishedMaterialsForCourse(course)
+	catalogMaterials := s.courseCatalogMaterials(course, regularAccess)
 	stations := s.buildMaterialStations(course, catalogMaterials, materials)
+	progress := stationProgress(stations)
+	if len(trialLessonIDs) > 0 {
+		progress = stationProgress(s.buildStations(principal.StudentID, materials, homework))
+	}
 	return learning.StudentCourseDetail{
-		Course:    course,
-		Materials: materials,
-		Homework:  homework,
-		Stations:  stations,
-		Progress:  stationProgress(stations),
+		TrialLessonIDs: trialLessonIDs,
+		Course:         course,
+		Materials:      materials,
+		Homework:       homework,
+		Stations:       stations,
+		Progress:       progress,
 	}, nil
 }
 
 func (s *MemoryStore) publishedMaterialsForCourse(course learning.Course) []learning.Material {
+	return s.courseCatalogMaterials(course, true)
+}
+
+func (s *MemoryStore) courseCatalogMaterials(course learning.Course, allowLegacy bool) []learning.Material {
 	out := make([]learning.Material, 0)
 	for _, material := range s.materials {
+		if !allowLegacy && material.CourseID != course.ID {
+			continue
+		}
 		if !materialVisibleToStudents(material) || !s.courseContentMatches(course.ID, material.CourseID, material.LearningSpaceID) {
 			continue
 		}
@@ -206,8 +230,12 @@ func (s *MemoryStore) studentGrowthUnlocked(principal learning.Principal) ([]lea
 	}
 	records := make([]learning.StudentLearningRecord, 0)
 	visibleHomework := map[string]bool{}
-	for _, item := range s.homeworkForStudent(principal.StudentID) {
-		visibleHomework[item.ID] = true
+	// 已交练习的成绩属于学生。撤销课程只关闭题目和提交入口，
+	// 不删除历史成绩；下架和停用作业仍按原有规则隐藏。
+	for _, item := range s.homework {
+		if homeworkVisible(item.Status) && (strings.TrimSpace(item.PublishStatus) == "" || strings.TrimSpace(item.PublishStatus) == "已发布") {
+			visibleHomework[item.ID] = true
+		}
 	}
 	for _, sub := range s.submissions {
 		if sub.StudentID != principal.StudentID {
@@ -377,12 +405,45 @@ func (s *MemoryStore) studentMaterialUnlocked(principal learning.Principal, mate
 		return learning.Material{}, errors.New("student account is not bound")
 	}
 	materialID = strings.TrimSpace(materialID)
+	if materialID == "" {
+		return learning.Material{}, errors.New("资料不存在或未开通")
+	}
+	regular, err := s.regularStudentMaterial(principal, materialID)
+	if regular.DownloadURL == "" {
+		for _, raw := range s.materials {
+			if raw.ID == materialID {
+				if grant := s.trialMaterialGrant(principal, raw); grant != "" {
+					return s.trialMaterial(principal, raw, regular, grant), nil
+				}
+				break
+			}
+		}
+	}
+	return regular, err
+}
+
+func (s *MemoryStore) regularStudentMaterial(principal learning.Principal, materialID string) (learning.Material, error) {
+	if materialID == "" || principal.StudentID == "" {
+		return learning.Material{}, errors.New("资料不存在或未开通")
+	}
 	for _, material := range s.materialsForStudent(principal.StudentID) {
 		if material.ID == materialID {
 			return s.decorateStudentMaterial(principal, material), nil
 		}
 	}
+	if items := s.regularPreviewMaterials(principal, "", materialID); len(items) > 0 {
+		return items[0], nil
+	}
+	return learning.Material{}, errors.New("资料不存在或未开通")
+}
+
+// 课程详情补首节与单件访问共用原免费预览条件。定向授权不能改变首节选择。
+func (s *MemoryStore) regularPreviewMaterials(principal learning.Principal, courseID, materialID string) []learning.Material {
+	var out []learning.Material
 	for _, course := range s.previewCoursesForStudent(principal.StudentID) {
+		if courseID != "" && course.ID != courseID {
+			continue
+		}
 		hadHandoutGrant, hadActiveHandoutGrant := false, false
 		for _, grant := range s.grants {
 			if grant.StudentID == principal.StudentID && containsString(s.contentTypesForPackage(grant.PackageID), "handout") && containsString(s.learningSpaceIDsForGrant(grant.ID), course.LearningSpaceID) {
@@ -398,12 +459,15 @@ func (s *MemoryStore) studentMaterialUnlocked(principal learning.Principal, mate
 			continue
 		}
 		for _, material := range s.materials {
-			if material.ID == materialID && material.LessonID == previewLessonID && s.courseContentMatches(course.ID, material.CourseID, material.LearningSpaceID) && materialVisibleToStudents(material) {
-				return s.decorateStudentMaterial(principal, material), nil
+			if materialID != "" && material.ID != materialID {
+				continue
+			}
+			if material.LessonID == previewLessonID && s.courseContentMatches(course.ID, material.CourseID, material.LearningSpaceID) && materialVisibleToStudents(material) {
+				out = append(out, s.decorateStudentMaterial(principal, material))
 			}
 		}
 	}
-	return learning.Material{}, errors.New("资料不存在或未开通")
+	return out
 }
 
 func (s *MemoryStore) studentMaterialPreviewFileUnlocked(principal learning.Principal, materialID string) (learning.FileAsset, error) {
@@ -467,10 +531,22 @@ func (s *MemoryStore) studentHomeworkUnlocked(principal learning.Principal, home
 		return learning.Homework{}, errors.New("student account is not bound")
 	}
 	homeworkID = strings.TrimSpace(homeworkID)
+	var regular learning.Homework
 	for _, item := range s.homeworkForStudent(principal.StudentID) {
 		if item.ID == homeworkID {
-			return s.decorateStudentHomework(principal, item), nil
+			regular = s.decorateStudentHomework(principal, item)
+			break
 		}
+	}
+	if regular.DownloadURL == "" {
+		if raw, ok := s.findHomework(homeworkID); ok {
+			if grant := trialScope(s.trialGrants(principal)).homeworkGrant(raw); grant != "" {
+				return s.trialHomework(principal, raw, regular, grant), nil
+			}
+		}
+	}
+	if regular.ID != "" {
+		return regular, nil
 	}
 	return learning.Homework{}, errors.New("题目不存在或未开通")
 }
@@ -528,6 +604,11 @@ func (s *MemoryStore) createSubmissionUnlocked(operator string, principal learni
 	if req.RequestID != "" && !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(req.RequestID) {
 		return learning.Submission{}, errors.New("提交请求编号格式不正确")
 	}
+	// 重试也必须持有当前练习权限。历史结果仍按学生身份单独读取。
+	homework, err := s.studentHomeworkUnlocked(principal, req.HomeworkID)
+	if err != nil {
+		return learning.Submission{}, err
+	}
 	for _, previous := range s.submissions {
 		if req.RequestID != "" && previous.StudentID == principal.StudentID && previous.RequestID == req.RequestID {
 			if previous.HomeworkID != req.HomeworkID || !reflect.DeepEqual(previous.Answers, req.Answers) {
@@ -538,10 +619,6 @@ func (s *MemoryStore) createSubmissionUnlocked(operator string, principal learni
 			}
 			return cloneSubmission(previous), nil
 		}
-	}
-	homework, err := s.studentHomeworkUnlocked(principal, req.HomeworkID)
-	if err != nil {
-		return learning.Submission{}, err
 	}
 	if homework.DeadlineAt != "" {
 		deadline, parseErr := time.Parse(time.RFC3339, homework.DeadlineAt)

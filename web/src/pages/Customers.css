@@ -1,0 +1,28 @@
+.trial-drawer .ant-drawer-title, .trial-editor, .trial-log, .trial-confirm { overflow-wrap: anywhere; }
+.trial-drawer .ant-drawer-body { display: flex; flex-direction: column; padding-block: 12px; }
+.trial-drawer .ant-tabs, .trial-drawer .ant-tabs-content-holder { flex: 1; min-height: 0; }
+.trial-drawer .ant-tabs-content, .trial-drawer .ant-tabs-tabpane { height: 100%; overflow-y: auto; }
+.trial-editor, .trial-catalog, .trial-grid aside { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.trial-editor { height: 100%; min-height: 410px; }
+.trial-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; min-height: 0; flex: 1; }
+.trial-grid aside { border-left: 1px solid #eee; padding-left: 16px; }
+.trial-scroll { overflow-y: auto; flex: 1; }
+.trial-grid article { padding-bottom: 12px; }
+.trial-course, .trial-line, .trial-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trial-course, .trial-footer { flex-wrap: wrap; }
+.trial-course { background: #f5f7fb; border-radius: 6px; padding: 10px 12px; }
+.trial-meta, .trial-course div div { font-size: 13px; color: #526178; }
+.trial-grid article > .ant-checkbox-wrapper { display: flex; padding: 7px 12px; }
+.trial-grid article > .ant-checkbox-wrapper:hover { background: #f7faff; }
+.trial-line, .trial-log { padding-block: 10px; border-bottom: 1px solid #eee; }
+.trial-log { white-space: pre-wrap; }
+.trial-confirm { max-height: 44vh; overflow: auto; }
+.trial-confirm .trial-line { margin-bottom: 8px; }
+@media (max-width: 760px) {
+  .trial-editor { height: auto; }
+  .trial-grid { display: flex; flex-direction: column; }
+  .trial-grid aside { border: none; padding: 0; }
+  .trial-scroll { flex: auto; max-height: 44vh; }
+}
+.trial-grid .trial-meta { display: block; }
+.trial-confirm .trial-line { padding-block: 6px; }

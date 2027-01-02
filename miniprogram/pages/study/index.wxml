@@ -114,7 +114,7 @@
       </view>
       <view class="course-meta">{{item.displayMeta}}</view>
       <view wx:if="{{item.newCourseText}}" class="course-new-time">{{item.newCourseText}}</view>
-      <view class="course-code">{{item.materialNum || 0}} materials · {{item.homeworkNum || 0}} exercises</view>
+      <view class="course-code"><text wx:if="{{item.trialLessonCount}}">{{item.trialLessonCount}} open {{item.trialLessonCount === 1 ? 'lesson' : 'lessons'}} · </text>{{item.materialNum || 0}} materials · {{item.homeworkNum || 0}} exercises</view>
       <view wx:if="{{!item.isLocked && !item.demo}}" class="course-progress-row">
         <text>{{item.progress}}% learned</text>
         <text>{{item.progress >= 100 ? "Completed" : "Continue"}}</text>

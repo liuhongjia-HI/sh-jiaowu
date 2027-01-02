@@ -78,13 +78,22 @@ func (s *MemoryStore) selectMaterialDownload(p learning.Principal, scope learnin
 	items := []learning.MaterialDownloadItem{}
 	seenCourses := map[string]bool{}
 	seenLessons := map[string]bool{}
+	var pendingTrial bool
+	var trials trialScope
+	if student {
+		trials = s.trialGrants(p)
+	}
 	for _, material := range orderMaterialsByCourse(s.materials) {
 		course, ok := courses[material.CourseID]
 		if !ok || course.LearningSpaceID != material.LearningSpaceID || !materialVisibleToStudents(material) || len(scope.LessonIDs) > 0 && !containsString(scope.LessonIDs, material.LessonID) || len(scope.MaterialIDs) > 0 && !containsString(scope.MaterialIDs, material.ID) {
 			continue
 		}
-		if student && !s.studentBatchMaterialAllowed(p, material) {
-			continue
+		var trialGrant string
+		if student && !s.regularStudentDownloadAllowed(p, material) {
+			trialGrant = trials.materialGrant(material)
+			if trialGrant == "" || !material.AllowDownload {
+				continue
+			}
 		}
 		asset, ok := s.fileAssets[material.FileID]
 		if !ok || asset.OriginalPath == "" {
@@ -102,10 +111,22 @@ func (s *MemoryStore) selectMaterialDownload(p learning.Principal, scope learnin
 		}
 		// Material ID distinguishes equal file names, including equal names in
 		// different courses. Paths never use raw user-controlled separators.
-		folder = append(folder, archiveSegment(material.ID)+"_"+archiveFilename(asset.FileName))
-		items = append(items, learning.MaterialDownloadItem{MaterialID: material.ID, FileID: material.FileID, Name: path.Join(folder...), Size: asset.FileSize})
+		filename := asset.FileName
+		if trialGrant != "" {
+			if asset.PreviewStatus != "可预览" || asset.PreviewPath == "" {
+				if len(scope.MaterialIDs) > 0 || len(scope.LessonIDs) > 0 {
+					return quote, nil, errors.New("体验讲义预览文件尚未就绪，请稍后重新选择")
+				}
+				// 整课清单仍应允许选择其他已经可用的资料。
+				pendingTrial = true
+				continue
+			}
+			filename = strings.TrimSuffix(filename, path.Ext(filename)) + "-学习版.pdf"
+		}
+		folder = append(folder, archiveSegment(material.ID)+"_"+archiveFilename(filename))
+		items = append(items, learning.MaterialDownloadItem{TrialGrantID: trialGrant, MaterialID: material.ID, FileID: material.FileID, Name: path.Join(folder...), Size: asset.FileSize})
 		if student {
-			quote.Materials = append(quote.Materials, learning.MaterialDownloadChoice{ID: material.ID, Title: material.Title, FileName: asset.FileName, Size: asset.FileSize, Unit: chapter.Unit, Chapter: chapter.Chapter, Lesson: chapter.Lesson})
+			quote.Materials = append(quote.Materials, learning.MaterialDownloadChoice{ID: material.ID, Title: material.Title, FileName: filename, Size: asset.FileSize, Unit: chapter.Unit, Chapter: chapter.Chapter, Lesson: chapter.Lesson})
 		}
 		quote.Count++
 		quote.Size += asset.FileSize
@@ -131,6 +152,9 @@ func (s *MemoryStore) selectMaterialDownload(p learning.Principal, scope learnin
 			return quote, nil, errors.New("所选章节不存在或没有可下载讲义")
 		}
 	}
+	if quote.Count == 0 && pendingTrial {
+		return quote, nil, errors.New("体验讲义预览文件尚未就绪，请稍后重新选择")
+	}
 	if quote.Count == 0 {
 		return quote, nil, errors.New("当前范围没有可下载的已发布讲义")
 	}
@@ -150,6 +174,10 @@ func (s *MemoryStore) MaterialDownloadSelection(p learning.Principal, scope lear
 func (s *MemoryStore) CreateMaterialDownload(p learning.Principal, scope learning.MaterialDownloadScope) (learning.MaterialDownloadJob, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.createMaterialDownloadUnlocked(p, scope)
+}
+
+func (s *MemoryStore) createMaterialDownloadUnlocked(p learning.Principal, scope learning.MaterialDownloadScope) (learning.MaterialDownloadJob, error) {
 	return persistentMutation(s, func(work *MemoryStore) (learning.MaterialDownloadJob, error) {
 		quote, items, err := work.selectMaterialDownload(p, scope)
 		if err != nil {
@@ -171,6 +199,12 @@ func (s *MemoryStore) CreateMaterialDownload(p learning.Principal, scope learnin
 		job := learning.MaterialDownloadJob{ID: "download-" + hex.EncodeToString(nonce[:]), OwnerID: p.UserID, Scope: scope, Status: "准备中", Count: quote.Count, Size: quote.Size, CreatedAt: time.Now().UTC().Format(time.RFC3339), Items: items}
 		if hasRole(p.Roles, learning.RoleStudent) {
 			job.StudentID, job.StudentName, job.GuardianID = p.StudentID, quote.StudentName, p.GuardianID
+			for _, item := range items {
+				if item.TrialGrantID != "" {
+					job.CustomerID, job.AuthMethod = p.CustomerID, p.AuthMethod
+					break
+				}
+			}
 			job.Materials = quote.Materials
 			job.CourseName = quote.Courses[0]
 			course, _ := work.findCourse(scope.CourseIDs[0])
@@ -203,22 +237,45 @@ func expiredDownload(job learning.MaterialDownloadJob) bool {
 	return err == nil && !time.Now().Before(end)
 }
 
+func (s *MemoryStore) ownsDownload(p learning.Principal, job learning.MaterialDownloadJob) bool {
+	if job.OwnerID != p.UserID {
+		return false
+	}
+	if job.StudentID == "" {
+		return p.CanDownloadTeacherMaterial() && (p.IsTeacherOnly() || isPlanAdmin(p))
+	}
+	return job.StudentID == p.StudentID && job.GuardianID == p.GuardianID && hasRole(p.Roles, learning.RoleStudent) &&
+		(job.GuardianID == "" || s.guardianStudentActive(job.GuardianID, job.StudentID)) &&
+		(job.CustomerID == "" || job.CustomerID == p.CustomerID && job.AuthMethod == p.AuthMethod)
+}
+
 func (s *MemoryStore) MaterialDownloads(p learning.Principal) []learning.MaterialDownloadJob {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []learning.MaterialDownloadJob{}
 	for _, job := range s.materialDownloads {
-		if job.OwnerID == p.UserID && (job.StudentID == "" || job.StudentID == p.StudentID && job.GuardianID == p.GuardianID) {
-			out = append(out, publicDownloadJob(job))
+		if !s.ownsDownload(p, job) {
+			continue
 		}
+		if job.CustomerID != "" {
+			if _, err := s.materialDownloadFiles(p, job); err != nil {
+				out = append(out, learning.MaterialDownloadJob{ID: job.ID, StudentID: job.StudentID, Status: "失败", Error: "资料或访问权限已变化，请重新选择资料生成下载包", CreatedAt: job.CreatedAt})
+				continue
+			}
+		}
+		out = append(out, publicDownloadJob(job))
 	}
 	return out
 }
 
 func (s *MemoryStore) materialDownloadFiles(p learning.Principal, job learning.MaterialDownloadJob) ([]learning.MaterialDownloadFile, error) {
 	student := job.StudentID != ""
-	if job.OwnerID != p.UserID || student && (job.StudentID != p.StudentID || job.GuardianID != p.GuardianID || !hasRole(p.Roles, learning.RoleStudent) || job.GuardianID != "" && !s.guardianStudentActive(job.GuardianID, job.StudentID)) || !student && (!p.CanDownloadTeacherMaterial() || !(p.IsTeacherOnly() || isPlanAdmin(p))) {
+	if !s.ownsDownload(p, job) {
 		return nil, errors.New("没有权限领取该下载包")
+	}
+	var trials trialScope
+	if job.CustomerID != "" {
+		trials = s.trialGrants(p)
 	}
 	files := []learning.MaterialDownloadFile{}
 	for _, item := range job.Items {
@@ -232,14 +289,35 @@ func (s *MemoryStore) materialDownloadFiles(p learning.Principal, job learning.M
 			}
 		}
 		course, ok := s.findCourse(material.CourseID)
-		if !found || !ok || course.Status != learning.StatusEnabled || (!student && !s.canReadTeacherCourse(p, course)) || student && !s.studentBatchMaterialAllowed(p, material) || !materialVisibleToStudents(material) || material.FileID != item.FileID || material.LearningSpaceID != course.LearningSpaceID {
+		if !found || !ok || course.Status != learning.StatusEnabled || (!student && !s.canReadTeacherCourse(p, course)) || !materialVisibleToStudents(material) || material.FileID != item.FileID || material.LearningSpaceID != course.LearningSpaceID {
 			return nil, errors.New("资料或访问权限已变化，请重新生成下载包")
 		}
 		asset, ok := s.fileAssets[item.FileID]
 		if !ok {
 			return nil, errors.New("原文件缺失，请重新生成下载包")
 		}
-		files = append(files, learning.MaterialDownloadFile{Name: item.Name, Path: asset.OriginalPath, Size: item.Size})
+		file := learning.MaterialDownloadFile{Name: item.Name, Path: asset.OriginalPath, Size: item.Size}
+		if student {
+			if !material.AllowDownload || !containsString(job.Scope.CourseIDs, course.ID) {
+				return nil, errors.New("资料或访问权限已变化，请重新生成下载包")
+			}
+			if item.TrialGrantID == "" {
+				// 历史包和普通资料不能借用新增的体验权限。
+				if !s.regularStudentDownloadAllowed(p, material) {
+					return nil, errors.New("资料或访问权限已变化，请重新生成下载包")
+				}
+			} else {
+				if job.CustomerID == "" || job.AuthMethod != "wechat" || trials.materialGrant(material) != item.TrialGrantID {
+					return nil, errors.New("体验权限已变化，请重新生成下载包")
+				}
+				if asset.PreviewStatus != "可预览" || asset.PreviewPath == "" {
+					return nil, errors.New("体验讲义预览文件尚未就绪，请稍后重新生成")
+				}
+				file.Path = asset.PreviewPath
+				file.WatermarkStampText, _ = s.studentWatermarkStampText(p, material.ID, time.Now().Truncate(5*time.Minute))
+			}
+		}
+		files = append(files, file)
 	}
 	if len(files) != job.Count || len(files) == 0 {
 		return nil, errors.New("下载包清单不完整，请重新生成")
@@ -265,18 +343,30 @@ func (s *MemoryStore) MaterialDownloadArchive(p learning.Principal, id string) (
 	return "", errors.New("下载任务不存在")
 }
 
-func (s *MemoryStore) RetryMaterialDownload(p learning.Principal, id string) (learning.MaterialDownloadScope, error) {
+func (s *MemoryStore) RetryMaterialDownload(p learning.Principal, id string) (learning.MaterialDownloadJob, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, job := range s.materialDownloads {
-		if job.ID == id && job.OwnerID == p.UserID && (job.StudentID == "" || job.StudentID == p.StudentID && job.GuardianID == p.GuardianID) {
-			if job.Status != "失败" && job.Status != "已过期" && !expiredDownload(job) {
-				return learning.MaterialDownloadScope{}, errors.New("只有失败或过期任务可以重新生成")
-			}
-			return cloneDownloadJob(job).Scope, nil
+		if job.ID != id || !s.ownsDownload(p, job) {
+			continue
 		}
+		scope := cloneDownloadJob(job).Scope
+		if job.StudentID != "" {
+			// 在同一把锁内核对并重建，不允许整课重试默默扩大到新授权资料。
+			if _, err := s.materialDownloadFiles(p, job); err != nil {
+				return learning.MaterialDownloadJob{}, err
+			}
+			scope.MaterialIDs = nil
+			for _, item := range job.Items {
+				scope.MaterialIDs = append(scope.MaterialIDs, item.MaterialID)
+			}
+		}
+		if job.Status != "失败" && job.Status != "已过期" && !expiredDownload(job) {
+			return learning.MaterialDownloadJob{}, errors.New("只有失败或过期任务可以重新生成")
+		}
+		return s.createMaterialDownloadUnlocked(p, scope)
 	}
-	return learning.MaterialDownloadScope{}, errors.New("下载任务不存在")
+	return learning.MaterialDownloadJob{}, errors.New("下载任务不存在")
 }
 
 func (s *MemoryStore) RecoverMaterialDownloads() error {
@@ -328,7 +418,8 @@ func (s *MemoryStore) ClaimMaterialDownload() (learning.MaterialDownloadJob, []l
 func (s *MemoryStore) FinishMaterialDownload(id, archivePath, reason string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return persistentMutationError(s, func(work *MemoryStore) error {
+	var denied error
+	err := persistentMutationError(s, func(work *MemoryStore) error {
 		for i, job := range work.materialDownloads {
 			if job.ID != id || job.Status != "打包中" {
 				continue
@@ -345,7 +436,8 @@ func (s *MemoryStore) FinishMaterialDownload(id, archivePath, reason string) err
 			if err != nil {
 				work.materialDownloads[i].Status = "失败"
 				work.materialDownloads[i].Error = "资料或权限已变化，请重新生成"
-				return err
+				denied = err
+				return nil
 			}
 			work.materialDownloads[i].Status = "可下载"
 			work.materialDownloads[i].ArchivePath = archivePath
@@ -354,6 +446,10 @@ func (s *MemoryStore) FinishMaterialDownload(id, archivePath, reason string) err
 		}
 		return fmt.Errorf("下载任务状态已变化")
 	})
+	if err != nil {
+		return err
+	}
+	return denied
 }
 
 func (s *MemoryStore) ExpiredMaterialArchives() ([]string, error) {
@@ -391,7 +487,7 @@ func (s *MemoryStore) InvalidateMaterialDownload(p learning.Principal, id string
 	defer s.mu.Unlock()
 	return persistentMutationError(s, func(work *MemoryStore) error {
 		for i, job := range work.materialDownloads {
-			if job.ID == id && job.OwnerID == p.UserID && job.Status == "可下载" {
+			if job.ID == id && work.ownsDownload(p, job) && job.Status == "可下载" {
 				work.materialDownloads[i].Status = "失败"
 				work.materialDownloads[i].Error = "下载包文件不可用，请重新生成"
 				return nil
@@ -401,8 +497,8 @@ func (s *MemoryStore) InvalidateMaterialDownload(p learning.Principal, id string
 	})
 }
 
-func (s *MemoryStore) studentBatchMaterialAllowed(p learning.Principal, material learning.Material) bool {
-	resolved, err := s.studentMaterialUnlocked(p, material.ID)
+func (s *MemoryStore) regularStudentDownloadAllowed(p learning.Principal, material learning.Material) bool {
+	resolved, err := s.regularStudentMaterial(p, material.ID)
 	return err == nil && resolved.DownloadURL != "" && resolved.FileID == material.FileID
 }
 func (s *MemoryStore) materialDownloadPrincipal(job learning.MaterialDownloadJob) (learning.Principal, error) {
@@ -412,6 +508,7 @@ func (s *MemoryStore) materialDownloadPrincipal(job learning.MaterialDownloadJob
 			return p, errors.New("学生关系已变化")
 		}
 		p.GuardianID = job.GuardianID
+		p.CustomerID, p.AuthMethod = job.CustomerID, job.AuthMethod
 	}
 	return p, err
 }

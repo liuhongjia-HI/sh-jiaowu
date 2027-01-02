@@ -281,7 +281,7 @@ studentPage({
   loadPagedPreview(id) {
     if (this.unloaded || this.materialId !== id || this.data.contentMode !== "material") return;
     const token = this.pageLoadToken = (this.pageLoadToken || 0) + 1;
-    request(`/student/materials/${id}/preview/pages`).then((info) => {
+    request(previewPagePath(id, this.data.material)).then((info) => {
       if (this.unloaded || token !== this.pageLoadToken) return;
       const previewStatus = info && info.previewStatus;
       if (previewStatus === "processing") {
@@ -347,7 +347,7 @@ studentPage({
     this.loadPagedPreview(this.materialId);
   },
   loadPreviewCover(id, token) {
-    downloadWithAuth(`/student/materials/${id}/preview/pages/1`)
+    downloadWithAuth(previewPagePath(id, this.data.material, "/1"))
       .then((tempFilePath) => {
         if (token !== this.pageLoadToken) return;
         this.setData({ previewImagePath: tempFilePath, pagesLoading: false });
@@ -429,8 +429,12 @@ studentPage({
     }
     this.setData({ openingPreview: true });
     wx.showLoading({ title: "Opening" });
+    // 定向下载必须通过 Print 实时验权。预览页可能仍有普通预览权，
+    // 不使用旧详情中的下载地址决定是否开放系统转发和打印菜单。
+    const downloadUrl = this.data.material.downloadUrl || "";
+    const showMenu = Boolean(downloadUrl) && !downloadUrl.includes("trialGrant=");
     downloadWithAuth(stripApiPrefix(previewUrl))
-      .then((tempFilePath) => openDocument(tempFilePath, Boolean(this.data.material.downloadUrl)))
+      .then((tempFilePath) => openDocument(tempFilePath, showMenu))
       .catch((error) => {
         showFileError("Unable to open", error);
       })
@@ -441,6 +445,13 @@ studentPage({
   }
 });
 
+
+// 缩略图沿用服务端返回的预览授权版本，下载权限单独使用 downloadUrl。
+function previewPagePath(id, material, suffix = "") {
+  const url = material && material.previewUrl || "";
+  const query = url.includes("?") ? url.slice(url.indexOf("?")) : "";
+  return `/student/materials/${id}/preview/pages${suffix}${query}`;
+}
 
 // downloadWithAuth 用 wx.downloadFile 带上登录态下载一份需要鉴权的文件（图片/PDF）。
 // path 是不带 /api 前缀的接口路径，例如 "/student/materials/xxx/preview"，

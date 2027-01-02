@@ -31,6 +31,7 @@ type MemoryStore struct {
 	customerWrite  func(*sql.Tx) error
 	localCustomers map[string]customer
 
+	trialLessons              []learning.TrialLesson
 	businessNoticeEvents      []learning.BusinessNoticeEvent
 	businessNoticeTasks       []learning.BusinessNoticeTask
 	businessNoticeReceipts    []learning.OfficialDeliveryReceipt

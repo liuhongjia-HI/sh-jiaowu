@@ -15,11 +15,7 @@ func (s *Service) MaterialDownloadArchive(p learning.Principal, id string) (stri
 	return s.content.MaterialDownloadArchive(p, id)
 }
 func (s *Service) RetryMaterialDownload(p learning.Principal, id string) (learning.MaterialDownloadJob, error) {
-	scope, err := s.content.RetryMaterialDownload(p, id)
-	if err != nil {
-		return learning.MaterialDownloadJob{}, err
-	}
-	return s.content.CreateMaterialDownload(p, scope)
+	return s.content.RetryMaterialDownload(p, id)
 }
 func (s *Service) RecoverMaterialDownloads() error { return s.content.RecoverMaterialDownloads() }
 func (s *Service) ClaimMaterialDownload() (learning.MaterialDownloadJob, []learning.MaterialDownloadFile, bool, error) {

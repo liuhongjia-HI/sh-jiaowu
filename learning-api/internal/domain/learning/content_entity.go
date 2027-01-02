@@ -404,11 +404,12 @@ type Station struct {
 
 // StudentCourseDetail 是学生端「学习详情页」所需的聚合数据。
 type StudentCourseDetail struct {
-	Course    Course     `json:"course"`
-	Materials []Material `json:"materials"`
-	Homework  []Homework `json:"homework"`
-	Stations  []Station  `json:"stations"`
-	Progress  int        `json:"progress"`
+	TrialLessonIDs []string   `json:"trialLessonIds,omitempty"`
+	Course         Course     `json:"course"`
+	Materials      []Material `json:"materials"`
+	Homework       []Homework `json:"homework"`
+	Stations       []Station  `json:"stations"`
+	Progress       int        `json:"progress"`
 }
 
 // Submission 是学生提交的一次小挑战及其批改结果。

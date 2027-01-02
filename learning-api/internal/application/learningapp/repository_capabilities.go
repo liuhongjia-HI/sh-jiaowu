@@ -55,7 +55,7 @@ type ContentRepository interface {
 	MaterialDownloads(learning.Principal) []learning.MaterialDownloadJob
 	MaterialDownloadArchive(learning.Principal, string) (string, error)
 	InvalidateMaterialDownload(learning.Principal, string) error
-	RetryMaterialDownload(learning.Principal, string) (learning.MaterialDownloadScope, error)
+	RetryMaterialDownload(learning.Principal, string) (learning.MaterialDownloadJob, error)
 	RecoverMaterialDownloads() error
 	ClaimMaterialDownload() (learning.MaterialDownloadJob, []learning.MaterialDownloadFile, bool, error)
 	FinishMaterialDownload(string, string, string) error

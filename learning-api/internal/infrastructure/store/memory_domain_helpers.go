@@ -1733,6 +1733,10 @@ func (s *MemoryStore) courseContentMatches(courseID, itemCourseID, itemSpaceID s
 	if itemCourseID == courseID {
 		return true
 	}
+	// 已知其他课程的内容不能按共享空间或同名课程回退匹配。
+	if _, known := s.findCourse(itemCourseID); known {
+		return false
+	}
 	for _, course := range s.courses {
 		if course.ID == courseID {
 			if strings.TrimSpace(itemCourseID) != "" && (strings.EqualFold(strings.TrimSpace(course.Name), strings.TrimSpace(itemCourseID)) || strings.Contains(strings.TrimSpace(course.Name), strings.TrimSpace(itemCourseID))) {

@@ -11,10 +11,12 @@ type MaterialDownloadScope struct {
 }
 
 type MaterialDownloadItem struct {
-	MaterialID string `json:"materialId"`
-	FileID     string `json:"fileId"`
-	Name       string `json:"name"`
-	Size       int64  `json:"size"`
+	// 空值只允许用正式或免费权益。任务私有授权不可进入 ZIP 清单。
+	TrialGrantID string `json:"-"`
+	MaterialID   string `json:"materialId"`
+	FileID       string `json:"fileId"`
+	Name         string `json:"name"`
+	Size         int64  `json:"size"`
 }
 
 type MaterialDownloadSelection struct {
@@ -36,6 +38,8 @@ type MaterialDownloadChoice struct {
 }
 
 type MaterialDownloadJob struct {
+	CustomerID  string                   `json:"-"`
+	AuthMethod  string                   `json:"-"`
 	CourseName  string                   `json:"courseName,omitempty"`
 	Materials   []MaterialDownloadChoice `json:"materials,omitempty"`
 	StudentID   string                   `json:"studentId,omitempty"`
@@ -55,7 +59,8 @@ type MaterialDownloadJob struct {
 }
 
 type MaterialDownloadFile struct {
-	Name string
-	Path string
-	Size int64
+	WatermarkStampText string
+	Name               string
+	Path               string
+	Size               int64
 }

@@ -13,6 +13,8 @@ const STATUS_LABELS = {
 studentPage({
   data: {
     course: {},
+    loadError: false,
+    trial: false,
     materials: [],
     homework: [],
     stations: [],
@@ -50,9 +52,11 @@ studentPage({
       const homework = data.homework || [];
       this.loaded = true;
       const stations = (data.stations || []).map(decorateStation);
-      const catalog = buildCatalog(course.curriculum || [], stations, materials, homework);
+      const catalog = buildCatalog(course.curriculum || [], stations, materials, homework, data.trialLessonIds);
       this.setData({
         course,
+        trial: !!(data.trialLessonIds || []).length,
+        loadError: false,
         materials,
         homework,
         stations,
@@ -61,6 +65,9 @@ studentPage({
         materialCountText: `${materials.length} materials`,
         homeworkText: homework.length ? `${homework.length} exercises` : "Earn badges"
       });
+    }).catch(() => {
+      this.loaded = true;
+      this.setData({ loadError: true, course: {}, materials: [], homework: [], stations: [], catalogLessons: [] });
     });
   },
   openDownloads() { wx.navigateTo({ url: `/pages/material-downloads/index?courseId=${encodeURIComponent(this.courseId)}` }); },
@@ -85,7 +92,7 @@ function decorateStation(item) {
   };
 }
 
-function buildCatalog(nodes, stations, materials, homework) {
+function buildCatalog(nodes, stations, materials, homework, trialIds = []) {
   const byParent = {};
   (nodes || []).forEach((node) => {
     const key = node.parentId || 'root';
@@ -115,7 +122,7 @@ function buildCatalog(nodes, stations, materials, homework) {
     const lessonMaterials = materialByLesson[lesson.id] || [];
     const lessonHomework = homeworkByLesson[lesson.id] || [];
     const active = lessonStations.find((item) => item.status === '学习中') || lessonStations.find((item) => item.status === '已完成') || lessonStations.find((item) => item.status === '待挑战');
-    const locked = lessonStations.some((item) => item.status === '未开通' || item.status === '未解锁');
+    const locked = (trialIds.length > 0 && !trialIds.includes(lesson.id)) || lessonStations.some((item) => item.status === '未开通' || item.status === '未解锁');
     const count = lessonMaterials.length + lessonHomework.length;
     const contentStatus = lessonMaterials.length ? '学习中' : (lessonHomework.length ? '待挑战' : '');
     const status = active ? active.status : (contentStatus || (locked ? '未开通' : '暂无内容'));

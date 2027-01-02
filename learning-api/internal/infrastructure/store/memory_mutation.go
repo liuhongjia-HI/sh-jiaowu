@@ -79,6 +79,7 @@ func (s *MemoryStore) cloneForMutation() *MemoryStore {
 		wechatEncryptionKey:    s.wechatEncryptionKey,
 		wechatCallbackURL:      s.wechatCallbackURL,
 		seedDemoData:           s.seedDemoData,
+		trialLessons:           append([]learning.TrialLesson(nil), s.trialLessons...),
 	}
 	work.businessNoticeEvents = cloneBusinessNoticeValue(s.businessNoticeEvents)
 	work.businessNoticeTasks = cloneBusinessNoticeValue(s.businessNoticeTasks)
@@ -236,6 +237,7 @@ func (s *MemoryStore) publishMutation(work *MemoryStore) {
 	s.notices = work.notices
 	s.miniAppID = work.miniAppID
 	s.localCustomers = work.localCustomers
+	s.trialLessons = work.trialLessons
 	s.logs = work.logs
 	s.settings = work.settings
 	s.subjects = work.subjects

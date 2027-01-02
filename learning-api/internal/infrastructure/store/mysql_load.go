@@ -22,6 +22,7 @@ func (s *MemoryStore) loadAllFromDatabase() error {
 		s.loadUsersFromDB,
 		s.loadGuardiansFromDB,
 		s.loadGuardianStudentsFromDB,
+ s.loadTrialLessons,
 		s.loadPackagesFromDB,
 		s.loadCourseFamiliesFromDB,
 		s.loadCoursesFromDB,
